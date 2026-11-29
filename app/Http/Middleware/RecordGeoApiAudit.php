@@ -9,6 +9,7 @@ use App\Models\GeoApiAudit;
 use App\Models\GeoProject;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -71,7 +72,8 @@ class RecordGeoApiAudit
             $context = $request->attributes->get('api_auth');
 
             GeoApiAudit::query()->create([
-                'request_id' => (string) ($request->attributes->get('request_id') ?? ''),
+                // 与迁移列宽一致，防止上游塞进超长 request_id 让整行 INSERT 失败。
+                'request_id' => mb_substr((string) ($request->attributes->get('request_id') ?? ''), 0, 64),
                 'scope' => $scope,
                 'method' => $request->method(),
                 'path' => mb_substr('/'.$request->path(), 0, 255),
@@ -82,8 +84,16 @@ class RecordGeoApiAudit
                 'http_status' => $status,
                 'reason' => $reason !== null ? mb_substr($reason, 0, 255) : null,
             ]);
-        } catch (Throwable) {
-            // 审计写入失败不阻断业务，日志里已有请求号可追。
+        } catch (Throwable $e) {
+            // 审计写入失败不阻断业务，但必须留下可追的痕迹：静默丢弃会让写操作失去审计。
+            Log::critical('geoflow.geo_api_audit_write_failed', [
+                'request_id' => (string) ($request->attributes->get('request_id') ?? ''),
+                'scope' => $scope,
+                'outcome' => $outcome,
+                'http_status' => $status,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
         }
     }
 
