@@ -63,17 +63,27 @@ rsync -a --delete \
   --exclude='.git' \
   --include='.env.example' \
   --include='.env.prod.example' \
+  --include='.env.ui-v3.example' \
   --exclude='.env*' \
   --exclude='.admin-pw' --exclude='password' --exclude='status' \
   --exclude='.ops-dry-run-smoke.php' \
   --exclude='.phpunit.result.cache' \
+  --exclude='deploy-*.log' \
+  --exclude='deploy-geoflow.sh' \
+  --exclude='docker-compose.override.yml' \
+  --exclude='docker-data/***' \
+  --exclude='bin/crawl-ingest-deploy.sh' \
+  --exclude='.gitignore.bak-*' \
+  --exclude='examples/***' \
   --exclude='vendor/***' \
   --exclude='node_modules/***' \
   --exclude='public/build/***' \
+  --exclude='public/storage' \
   --include='storage/' \
   --include='storage/**/' \
   --include='storage/**/.gitignore' \
   --exclude='storage/***' \
+  --include='bootstrap/cache/' \
   --include='bootstrap/cache/.gitignore' \
   --exclude='bootstrap/cache/***' \
   --exclude='.DS_Store' \
