@@ -175,7 +175,7 @@ Schedule::command('geoflow:converge-ai-quality')
     ->onOneServer()
     ->withoutOverlapping(1);
 
-Schedule::command('geoflow:ai-quality-health --json')
+Schedule::command('geoflow:ai-quality-health --json --tolerate-unready')
     ->everyMinute()
     ->onOneServer()
     ->withoutOverlapping(1);

@@ -94,6 +94,14 @@ class ArticleAiQualityHealthTest extends TestCase
             ->assertExitCode(Command::FAILURE);
     }
 
+    public function test_health_command_returns_zero_when_polling_tolerates_an_unready_service(): void
+    {
+        // 每分钟调度的轮询不该因为"服务未就绪"被记成任务失败（每天上千条 ERROR）。
+        $this->artisan('geoflow:ai-quality-health', ['--json' => true, '--tolerate-unready' => true])
+            ->expectsOutputToContain('"status":"unavailable"')
+            ->assertExitCode(Command::SUCCESS);
+    }
+
     public function test_health_snapshot_is_healthy_with_all_required_consumers_and_a_valid_timeout_chain(): void
     {
         config()->set('geoflow.ai_quality_front_workers', 1);
