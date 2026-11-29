@@ -16,6 +16,7 @@ use App\Services\GeoFlow\AiUsageQuotaService;
 use App\Services\GeoFlow\AiUsageReservation;
 use Closure;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Throwable;
@@ -392,6 +393,15 @@ final class AiVisibilityService
                     $this->usageQuota->releaseModel($reservation);
                 }
                 $errorCode = $this->safeErrorCode($exception);
+                // 采样失败的稳定码会丢掉真实原因（曾只见 ai_provider_request_failed），
+                // 这里把原始异常留进日志，定位时不用靠猜。
+                Log::warning('geo sampling provider call failed', [
+                    'run_id' => (int) $run->id,
+                    'model_id' => (int) $run->ai_model_id,
+                    'error_code' => $errorCode,
+                    'provider_error' => mb_substr($exception->getMessage(), 0, 500),
+                    'provider_exception' => $exception::class,
+                ]);
                 $this->failRun($run, $errorCode);
 
                 throw new RuntimeException($errorCode);

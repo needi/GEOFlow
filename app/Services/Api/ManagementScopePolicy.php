@@ -8,7 +8,7 @@ use App\Services\SystemUpdater\RemoteUpdaterService;
 
 final class ManagementScopePolicy
 {
-    public const SCOPES = ['sites:read', ...ThemeManagementPolicy::SCOPES, ...RemoteUpdaterService::SCOPES];
+    public const SCOPES = ['sites:read', ...ThemeManagementPolicy::SCOPES, ...RemoteUpdaterService::SCOPES, ...GeoApiScopePolicy::SCOPES];
 
     public static function allows(Admin $admin, string $scope): bool
     {
@@ -17,6 +17,9 @@ final class ManagementScopePolicy
         }
         if (in_array($scope, ThemeManagementPolicy::SCOPES, true)) {
             return ThemeManagementPolicy::allows($admin, $scope);
+        }
+        if (in_array($scope, GeoApiScopePolicy::SCOPES, true)) {
+            return GeoApiScopePolicy::allows($admin, $scope);
         }
 
         return $admin->status === 'active'

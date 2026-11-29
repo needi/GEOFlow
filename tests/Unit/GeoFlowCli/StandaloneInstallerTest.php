@@ -15,6 +15,9 @@ class StandaloneInstallerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        if (! extension_loaded('sodium')) {
+            $this->markTestSkipped('Standalone 签名安装器测试需要 sodium 扩展。');
+        }
         $this->directory = sys_get_temp_dir().'/geoflow-installer-test-'.bin2hex(random_bytes(8));
         mkdir($this->directory, 0700);
         mkdir($this->directory.'/bundle', 0700);
@@ -25,6 +28,10 @@ class StandaloneInstallerTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (! isset($this->directory) || ! is_dir($this->directory)) {
+            parent::tearDown();
+            return;
+        }
         $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->directory, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
         foreach ($iterator as $file) {
             $file->isDir() && ! $file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());

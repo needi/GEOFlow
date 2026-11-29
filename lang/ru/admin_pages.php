@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'geo_projects' => 'Проекты GEO',
+    'geo_project_detail' => 'Детали проекта GEO',
     'topics' => 'Управление подборками',
     'topic_create' => 'Создать подборку',
     'topic_articles' => 'Выбрать статьи подборки',

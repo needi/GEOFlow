@@ -30,6 +30,8 @@ RUN apt-get update \
         libsqlite3-dev \
         libzip-dev \
         postgresql-client \
+        python3 \
+        rsync \
         unzip \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install \

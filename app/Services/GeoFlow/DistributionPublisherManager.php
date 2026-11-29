@@ -3,6 +3,7 @@
 namespace App\Services\GeoFlow;
 
 use App\Models\DistributionChannel;
+use App\Services\GeoFlow\Distribution\PlatformApi\PlatformApiPublisher;
 use App\Services\GeoFlow\Distribution\PlatformWeb\BrowserExtensionPublisher;
 use RuntimeException;
 
@@ -14,6 +15,7 @@ class DistributionPublisherManager
         private readonly GenericHttpApiPublisher $genericHttpApiPublisher,
         private readonly HostedSitePublisher $hostedSitePublisher,
         private readonly BrowserExtensionPublisher $browserExtensionPublisher,
+        private readonly PlatformApiPublisher $platformApiPublisher,
     ) {}
 
     public function forChannel(DistributionChannel $channel): DistributionPublisherInterface
@@ -24,6 +26,7 @@ class DistributionPublisherManager
             'generic_http_api' => $this->genericHttpApiPublisher,
             DistributionChannel::TYPE_HOSTED_SITE => $this->hostedSitePublisher,
             DistributionChannel::TYPE_PLATFORM_WEB => $this->browserExtensionPublisher,
+            DistributionChannel::TYPE_PLATFORM_API => $this->platformApiPublisher,
             default => throw new RuntimeException('不支持的分发渠道类型：'.(string) $channel->channel_type),
         };
     }

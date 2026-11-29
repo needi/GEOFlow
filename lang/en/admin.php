@@ -92,6 +92,7 @@ return [
         'group_distribution' => 'Distribution',
         'group_system' => 'System',
         'data_center' => 'Data Center',
+        'geo' => 'GEO Operations',
         'dashboard' => 'Dashboard',
         'analytics' => 'Growth Center',
         'tasks' => 'Tasks',
@@ -5668,6 +5669,7 @@ return [
         ],
         'channel_type' => [
             'platform_web' => 'Platform web (assisted manual publishing)',
+            'platform_api' => 'Platform API (Zhihu / Juejin, unattended)',
             'geoflow_agent' => 'GEOFlow Agent',
             'geoflow_agent_desc' => 'Use the GEOFlow target-site package and signed Agent protocol for new channel sites.',
             'wordpress_rest' => 'WordPress REST',

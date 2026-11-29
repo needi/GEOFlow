@@ -30,6 +30,11 @@ final class AdminUiRegistry
                 'patterns' => ['admin.dashboard', 'admin.analytics', 'admin.analytics.*'], 'recent_tone' => 'blue',
             ],
             [
+                'key' => 'geo', 'group' => 'data', 'label_key' => 'admin.nav.geo',
+                'icon' => 'globe-2', 'route' => 'admin.geo.projects.index', 'protected' => false,
+                'patterns' => ['admin.geo.projects.*'], 'recent_tone' => 'green',
+            ],
+            [
                 'key' => 'tasks', 'group' => 'content', 'label_key' => 'admin.nav.tasks',
                 'icon' => 'workflow', 'route' => 'admin.tasks.index', 'protected' => false,
                 'patterns' => ['admin.tasks.*'], 'recent_tone' => 'green',
@@ -132,6 +137,8 @@ final class AdminUiRegistry
             'admin.ai-workspace' => ['key' => 'ai_workspace', 'icon' => 'sparkles', 'body_heading' => 'content'],
             'admin.dashboard' => ['key' => 'operations_dashboard', 'icon' => 'layout-dashboard', 'body_heading' => 'hidden'],
             'admin.analytics' => ['key' => 'analytics', 'icon' => 'chart-no-axes-combined', 'body_heading' => 'hidden'],
+            'admin.geo.projects.index' => ['key' => 'geo_projects', 'icon' => 'globe-2', 'body_heading' => 'hidden'],
+            'admin.geo.projects.show' => ['key' => 'geo_project_detail', 'icon' => 'globe-2', 'body_heading' => 'content'],
             'admin.analytics.content' => ['key' => 'content_analytics', 'icon' => 'file-text', 'body_heading' => 'hidden'],
             'admin.analytics.traffic' => ['key' => 'traffic_analytics', 'icon' => 'activity', 'body_heading' => 'hidden'],
             'admin.analytics.ai-visibility' => ['key' => 'ai_visibility', 'icon' => 'eye', 'body_heading' => 'hidden'],

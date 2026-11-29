@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+ini_set('display_errors', 'stderr');
+
 use App\Console\GeoFlowCli\CliVersion;
 use GeoFlow\Distribution\StandaloneArguments;
 use GeoFlow\Distribution\StandaloneFiles;
@@ -20,6 +22,9 @@ if ((bool) ini_get('phar.readonly')) {
 }
 $key = null;
 if (isset($options['signing-key-file'])) {
+    if (! extension_loaded('sodium')) {
+        throw new RuntimeException('签名构建需要 sodium 扩展。');
+    }
     if (! is_string($options['signing-key-file']) || ! is_string($options['key-id'] ?? null)
         || preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $options['key-id']) !== 1) {
         throw new RuntimeException('A regular signing key file and key ID are required.');

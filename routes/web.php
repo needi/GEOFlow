@@ -35,6 +35,9 @@ use App\Http\Controllers\Admin\ContentAnalyticsController;
 use App\Http\Controllers\Admin\CoordinatedUpdaterController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DistributionAnalyticsController;
+use App\Http\Controllers\Admin\GeoReadController;
+use App\Http\Controllers\Admin\GeoActionApprovalController;
+use App\Http\Controllers\Admin\GeoActionDraftController;
 use App\Http\Controllers\Admin\DistributionController;
 use App\Http\Controllers\Admin\EnterpriseKnowledgeController;
 use App\Http\Controllers\Admin\FriendLinkSettingsController;
@@ -214,6 +217,12 @@ Route::prefix($adminPrefix)->name('admin.')->middleware(['admin.locale'])->group
                 ->name('destroy');
         });
         Route::get('analytics', [AnalyticsController::class, 'index'])->name('analytics');
+        Route::prefix('geo/projects')->name('geo.projects.')->group(function (): void {
+            Route::get('/', [GeoReadController::class, 'index'])->name('index');
+            Route::post('{project}/actions/{action}/status', [GeoActionApprovalController::class, 'update'])->whereNumber('action')->name('actions.status');
+            Route::post('{project}/actions/{action}/draft', [GeoActionDraftController::class, 'store'])->whereNumber('action')->name('actions.draft');
+            Route::get('{project}', [GeoReadController::class, 'show'])->name('show');
+        });
         Route::prefix('analytics')->name('analytics.')->group(function (): void {
             Route::get('content', ContentAnalyticsController::class)->name('content');
             Route::get('traffic', TrafficAnalyticsController::class)->name('traffic');

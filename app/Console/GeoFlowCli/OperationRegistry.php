@@ -49,6 +49,9 @@ class OperationRegistry
             'article.ai-optimization-apply' => self::operation('article.ai-optimization-apply', 'POST', 'articles/{article}/ai-quality/optimization/{run}/apply', idempotent: true),
             'article.ai-optimization-cancel' => self::operation('article.ai-optimization-cancel', 'POST', 'articles/{article}/ai-quality/optimization/{run}/cancel', idempotent: true),
             'article.trash' => self::operation('article.trash', 'POST', 'articles/{article}/trash', idempotent: true),
+            'geo.observations' => self::operation('geo.observations', 'GET', 'geo/projects/{project}/observations'),
+            'geo.action-status' => self::operation('geo.action-status', 'PATCH', 'geo/actions/{action}/status', idempotent: true),
+            'geo.action-draft' => self::operation('geo.action-draft', 'POST', 'geo/actions/{action}/draft', idempotent: true),
         ];
     }
 

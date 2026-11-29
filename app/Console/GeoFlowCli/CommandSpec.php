@@ -88,6 +88,9 @@ final class CommandSpec
             'article.ai-optimization-apply' => self::spec('article.ai-optimization-apply', ['article', 'ai-optimization-apply'], 3, ['run-id', 'candidate-hash', 'idempotency-key'], 'article.ai-optimization-apply', false, 'article ai-optimization-apply ARTICLE_ID --run-id RUN_ID --candidate-hash HASH --idempotency-key KEY'),
             'article.ai-optimization-cancel' => self::spec('article.ai-optimization-cancel', ['article', 'ai-optimization-cancel'], 3, ['run-id', 'idempotency-key'], 'article.ai-optimization-cancel', false, 'article ai-optimization-cancel ARTICLE_ID --run-id RUN_ID --idempotency-key KEY'),
             'article.trash' => self::spec('article.trash', ['article', 'trash'], 3, ['idempotency-key'], 'article.trash', false, 'article trash ARTICLE_ID [--idempotency-key KEY]'),
+            'geo.observations' => self::spec('geo.observations', ['geo', 'observations'], 3, ['project'], 'geo.observations', false, 'geo observations PROJECT'),
+            'geo.action-status' => self::spec('geo.action-status', ['geo', 'action-status'], 3, ['action', 'json', 'idempotency-key'], 'geo.action-status', false, 'geo action-status ACTION --json FILE [--idempotency-key KEY]'),
+            'geo.action-draft' => self::spec('geo.action-draft', ['geo', 'action-draft'], 3, ['action', 'json', 'idempotency-key'], 'geo.action-draft', false, 'geo action-draft ACTION --json FILE [--idempotency-key KEY]'),
         ];
     }
 
@@ -178,6 +181,9 @@ final class CommandSpec
             'material.item-delete' => [['material', 'item-delete', 'titles', '9', '--json', '{json}', '--yes'], ['type' => 'title-libraries', 'id' => 9]],
             'article.list' => [['article', 'list'], []],
             'article.create' => [['article', 'create', '--json', '{json}'], []],
+            'geo.observations' => [['geo', 'observations', '1'], ['project' => 1]],
+            'geo.action-status' => [['geo', 'action-status', '1', '--json', '{json}'], ['action' => 1]],
+            'geo.action-draft' => [['geo', 'action-draft', '1', '--json', '{json}'], ['action' => 1]],
             'article.get' => [['article', 'get', '10'], ['article' => 10]],
             'article.update' => [['article', 'update', '10', '--json', '{json}'], ['article' => 10]],
             'article.review' => [['article', 'review', '10', '--status', 'approved'], ['article' => 10]],

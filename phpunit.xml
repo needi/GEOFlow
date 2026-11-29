@@ -34,6 +34,8 @@
         <env name="GEOFLOW_ADMIN_EMAIL" value="admin@example.com" force="true"/>
         <env name="GEOFLOW_ADMIN_PASSWORD" value="password" force="true"/>
         <env name="GEOFLOW_UPDATE_CHECK_ENABLED" value="false" force="true"/>
+        <env name="GEOFLOW_UPDATE_METADATA_URL" value="https://github.com/yaojingang/GEOFlow/releases/latest/download/version.json" force="true"/>
+        <env name="AI_QUALITY_QUEUE_REPLICAS" value="2" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

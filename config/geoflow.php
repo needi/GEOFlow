@@ -364,6 +364,10 @@ return [
     // ai_models API Key enc:v1 根材料（仅在此读取 APP_KEY；应用代码禁止 env()，统一 config('geoflow.api_key_crypto_roots')）
     'api_key_crypto_roots' => array_values(array_filter([(string) env('APP_KEY', '')])),
 
+    'crawl_logs' => [
+        'directory' => env('GEOFLOW_CRAWL_LOG_DIRECTORY', base_path('docker-data/nginx-logs')),
+    ],
+
     // 登录失败锁定前允许尝试次数
     'max_login_attempts' => (int) env('GEOFLOW_MAX_LOGIN_ATTEMPTS', 5),
     // 超出次数后锁定时长（秒）
@@ -378,5 +382,13 @@ return [
     'api_token_default_ttl_days' => (int) env('GEOFLOW_API_TOKEN_DEFAULT_TTL_DAYS', 30),
     // 会话空闲超时（秒）
     'session_timeout_seconds' => (int) env('GEOFLOW_SESSION_TIMEOUT', 2592000),
+
+    // platform_api 通道的登录态兜底（正常情况下在后台渠道配置里粘贴，加密入库）
+    'platform_api' => [
+        'credentials' => [
+            'zhihu' => (string) env('GEOFLOW_ZHIHU_COOKIE', ''),
+            'juejin' => (string) env('GEOFLOW_JUEJIN_COOKIE', ''),
+        ],
+    ],
 
 ];

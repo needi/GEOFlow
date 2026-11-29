@@ -82,6 +82,7 @@ return array_replace_recursive($base, [
         ],
     ],
     'nav' => [
+        'geo' => 'Operações GEO',
         'ai_workspace' => 'Espaço de trabalho de IA',
         'group_data' => 'Dados',
         'group_content' => 'Conteúdo',
@@ -5870,6 +5871,7 @@ return array_replace_recursive($base, [
         ],
         'channel_type' => [
             'platform_web' => 'Plataforma web (publicação manual assistida)',
+            'platform_api' => 'API da plataforma (Zhihu / Juejin, sem operador)',
             'geoflow_agent' => 'GEOFlow Agent',
             'geoflow_agent_desc' => 'Use o pacote de site-alvo do GEOFlow e o protocolo Agent assinado para novos sites de canal.',
             'wordpress_rest' => 'WordPress REST',

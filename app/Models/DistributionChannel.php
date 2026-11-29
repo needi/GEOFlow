@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\GeoFlow\Distribution\PlatformApi\PlatformApiCatalog;
 use App\Services\GeoFlow\Distribution\PlatformWeb\PlatformCatalog;
 use App\Support\Site\ArticlePermalinkPolicy;
 use App\Support\Site\ArticleTextAdPicker;
@@ -20,6 +21,8 @@ class DistributionChannel extends Model
     public const TYPE_HOSTED_SITE = 'hosted_site';
 
     public const TYPE_PLATFORM_WEB = 'platform_web';
+
+    public const TYPE_PLATFORM_API = 'platform_api';
 
     public const STATUS_ACTIVE = 'active';
 
@@ -454,7 +457,7 @@ class DistributionChannel extends Model
     {
         $type = (string) ($this->channel_type ?? 'geoflow_agent');
 
-        return in_array($type, ['geoflow_agent', 'wordpress_rest', 'generic_http_api', self::TYPE_HOSTED_SITE, self::TYPE_PLATFORM_WEB], true) ? $type : 'geoflow_agent';
+        return in_array($type, ['geoflow_agent', 'wordpress_rest', 'generic_http_api', self::TYPE_HOSTED_SITE, self::TYPE_PLATFORM_WEB, self::TYPE_PLATFORM_API], true) ? $type : 'geoflow_agent';
     }
 
     public function isGeoFlowAgent(): bool
@@ -480,6 +483,11 @@ class DistributionChannel extends Model
     public function isPlatformWeb(): bool
     {
         return $this->channelType() === self::TYPE_PLATFORM_WEB;
+    }
+
+    public function isPlatformApi(): bool
+    {
+        return $this->channelType() === self::TYPE_PLATFORM_API;
     }
 
     /**
@@ -595,6 +603,39 @@ class DistributionChannel extends Model
             'execution_mode' => 'draft', // Phase 1 固定草稿模式；auto 为 Phase 3 交付，默认关闭
             'editor_url' => PlatformCatalog::editorUrl($platform, $config['editor_url'] ?? null),
             'append_source_link' => (bool) ($config['append_source_link'] ?? false),
+        ];
+    }
+
+    /**
+     * platform_api 通道配置（服务端持 Cookie 直连平台）。
+     *
+     * @return array{platform:string,label:string,mode:string,category_id:string,tag_ids:list<string>,append_source_link:bool,credential_source:string}
+     */
+    public function resolvedPlatformApiConfig(): array
+    {
+        $config = is_array($this->channel_config) ? $this->channel_config : [];
+        $platform = (string) ($config['platform'] ?? '');
+        if (! PlatformApiCatalog::isSupported($platform)) {
+            $platform = 'zhihu';
+        }
+
+        $defaultMode = (string) (PlatformApiCatalog::meta($platform)['default_mode'] ?? 'draft');
+        $mode = (string) ($config['mode'] ?? $defaultMode);
+        if (! PlatformApiCatalog::supportsPublish($platform)) {
+            $mode = 'draft';
+        }
+        if (! in_array($mode, ['draft', 'publish'], true)) {
+            $mode = $defaultMode;
+        }
+
+        return [
+            'platform' => $platform,
+            'label' => PlatformApiCatalog::label($platform),
+            'mode' => $mode,
+            'category_id' => (string) ($config['category_id'] ?? ''),
+            'tag_ids' => array_values(array_map('strval', (array) ($config['tag_ids'] ?? []))),
+            'append_source_link' => (bool) ($config['append_source_link'] ?? false),
+            'credential_source' => ! empty($config['credential_encrypted']) ? 'channel' : 'none',
         ];
     }
 

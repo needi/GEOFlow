@@ -10,6 +10,12 @@ __pycache__/
 .env.prod
 .env.backup
 .env.production
+.admin-pw
+password
+/status
+/backups/
+/.ops-dry-run-smoke.php
+/storage/framework/geoflow-upgrades/apply.lock
 .phpactor.json
 .phpunit.result.cache
 /.fleet

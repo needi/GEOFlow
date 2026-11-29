@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'geo_projects' => 'Projetos GEO',
+    'geo_project_detail' => 'Detalhes do projeto GEO',
     'topics' => 'Gestão de temas',
     'topic_create' => 'Criar tema',
     'topic_articles' => 'Selecionar artigos do tema',

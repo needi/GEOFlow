@@ -92,6 +92,7 @@ return [
         'group_distribution' => '分发',
         'group_system' => '系统',
         'data_center' => '数据中心',
+        'geo' => 'GEO 运营',
         'dashboard' => '首页',
         'analytics' => '增长中心',
         'tasks' => '任务管理',
@@ -5728,6 +5729,7 @@ return [
         ],
         'channel_type' => [
             'platform_web' => '平台网页（人工辅助发布）',
+            'platform_api' => '平台直连（知乎 / 掘金，无人值守）',
             'geoflow_agent' => 'GEOFlow Agent',
             'geoflow_agent_desc' => '使用 GEOFlow 目标站点包和签名 Agent 协议，适合全新渠道站点。',
             'wordpress_rest' => 'WordPress REST',

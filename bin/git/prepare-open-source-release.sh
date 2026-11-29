@@ -54,11 +54,18 @@ if ! git -C "$TARGET_ROOT" diff --quiet -- \
   exit 1
 fi
 
+if ! command -v rsync >/dev/null 2>&1; then
+  echo "rsync is required to safely refresh the public release worktree." >&2
+  exit 1
+fi
+
 rsync -a --delete \
   --exclude='.git' \
   --include='.env.example' \
   --include='.env.prod.example' \
   --exclude='.env*' \
+  --exclude='.admin-pw' --exclude='password' --exclude='status' \
+  --exclude='.ops-dry-run-smoke.php' \
   --exclude='.phpunit.result.cache' \
   --exclude='vendor/***' \
   --exclude='node_modules/***' \
@@ -73,6 +80,7 @@ rsync -a --delete \
   --exclude='uploads/***' \
   --exclude='data/db/***' \
   --exclude='data/backups/***' \
+  --exclude='backups/***' \
   --exclude='logs/***' \
   --exclude='bin/logs/***' \
   --exclude='docs/git/repo/***' \

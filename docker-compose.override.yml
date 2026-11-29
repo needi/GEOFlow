@@ -1,0 +1,22 @@
+# geo.skyeah.cn 测试实例的本地覆盖（不改仓库原文件，git 升级不受影响）
+# 迁移统一由 init 容器（deploy 脚本第 5 步）执行，常驻容器不再并发 migrate
+services:
+  init:
+    build:
+      dockerfile: docker/Dockerfile.local
+  assets:
+    environment:
+      NPM_CONFIG_REGISTRY: "https://registry.npmmirror.com"
+      NODE_OPTIONS: "--max-old-space-size=1536"
+  app:
+    environment:
+      AUTO_FIX_STORAGE_PERMISSIONS: "false"
+      TRUSTED_PROXIES: "REMOTE_ADDR"
+      PHP_CLI_SERVER_WORKERS: "2"
+      COMPOSER_ON_START: "false"
+      AUTO_MIGRATE: "false"
+  reverb:
+    environment:
+      AUTO_FIX_STORAGE_PERMISSIONS: "false"
+      COMPOSER_ON_START: "false"
+      AUTO_MIGRATE: "false"

@@ -902,6 +902,36 @@
       "name": "2026_10_02_000120_add_topic_review_records",
       "sha256": "8052384dddceda28c692652d3c059c18bccdaf6774986c6d3dbb5c0d478dce7c",
       "online": false
+    },
+    {
+      "name": "2026_11_21_000100_add_owner_admin_id_to_geo_visibility_tables",
+      "sha256": "6a8f1683886334f812b94cc557be017cdec785a3898c129f6d1280c0b8b96913",
+      "online": false
+    },
+    {
+      "name": "2026_11_23_000100_add_geo_collection_schedule",
+      "sha256": "a70bd9f1d6fcce2de0ef64dc24e8a30f043169b03eef7e2fa3b9d845bb6355ce",
+      "online": false
+    },
+    {
+      "name": "2026_11_23_000200_add_geo_observation_score_version",
+      "sha256": "6e40fe724640380306187ada61ef4f3dde5f6ae53e5004bf935189ae4567bffe",
+      "online": false
+    },
+    {
+      "name": "2026_11_23_000300_add_geo_project_competitor_brands",
+      "sha256": "77493f81b3e7204536a493e44dd62ec191ec03b345b1c1aa895b42627b60404d",
+      "online": false
+    },
+    {
+      "name": "2026_11_23_000400_add_geo_api_audits",
+      "sha256": "f52084a0a4a24b1e15723da73fdea8dd592ba3c768b8280b7e00607f4522b7a4",
+      "online": false
+    },
+    {
+      "name": "2026_11_25_000000_install_geo_crawl_logs",
+      "sha256": "c9be8b60011ad54ec79061e2604bdb97988fb4e1535014b72a010854b98fa668",
+      "online": false
     }
   ],
   "compatibility": {

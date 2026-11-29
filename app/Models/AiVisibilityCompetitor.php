@@ -2,15 +2,19 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\OwnedByAdmin;
 use Illuminate\Database\Eloquent\Model;
 
 class AiVisibilityCompetitor extends Model
 {
+    use OwnedByAdmin;
+
     protected $fillable = [
         'name',
         'aliases',
         'is_active',
         'source',
+        'owner_admin_id',
     ];
 
     protected function casts(): array
@@ -18,6 +22,7 @@ class AiVisibilityCompetitor extends Model
         return [
             'aliases' => 'array',
             'is_active' => 'boolean',
+            'owner_admin_id' => 'integer',
         ];
     }
 

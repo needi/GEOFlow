@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\V1\CatalogController;
 use App\Http\Controllers\Api\V1\JobController;
 use App\Http\Controllers\Api\V1\ManagementOperationController;
 use App\Http\Controllers\Api\V1\ManagementSessionController;
+use App\Http\Controllers\Api\V1\GeoOperationsController;
 use App\Http\Controllers\Api\V1\ManagementSiteController;
 use App\Http\Controllers\Api\V1\ManagementUpdaterController;
 use App\Http\Controllers\Api\V1\MaterialController;
@@ -61,6 +62,16 @@ Route::prefix('v1')
             Route::post('auth/logout', [ManagementSessionController::class, 'destroy'])->name('api.v1.auth.logout');
             Route::get('management/sites', [ManagementSiteController::class, 'index'])->middleware('api.scope:sites:read');
             Route::get('management/sites/{site}', [ManagementSiteController::class, 'show'])->middleware('api.scope:sites:read');
+
+            // GEO 远程写（#10）：动作分级的 scope，越权由 api.scope 拒绝，geo.audit 留痕
+            Route::prefix('geo')->name('api.v1.geo.')->middleware(['geo.audit', 'throttle:60,1,geo-api:'])->group(function (): void {
+                Route::get('projects/{project}/observations', [GeoOperationsController::class, 'observations'])
+                    ->middleware('api.scope:geo:observations:read')->name('observations');
+                Route::patch('actions/{action}/status', [GeoOperationsController::class, 'updateActionStatus'])
+                    ->where('action', '[0-9]+')->middleware('api.scope:geo:actions:write')->name('actions.status');
+                Route::post('actions/{action}/draft', [GeoOperationsController::class, 'storeDraft'])
+                    ->where('action', '[0-9]+')->middleware('api.scope:geo:drafts:write')->name('actions.draft');
+            });
             Route::get('management/operations/lookup', [ManagementOperationController::class, 'lookup']);
             Route::get('management/operations/{operation}', [ManagementOperationController::class, 'show'])->whereUuid('operation');
             Route::prefix('management')->middleware('throttle:60,1,theme-management:')->group(function (): void {

@@ -3,6 +3,7 @@
 namespace App\Services\GeoFlow;
 
 use App\Exceptions\PlatformPublishBlockedException;
+use App\Services\GeoFlow\Distribution\PlatformApi\Drivers\UnauthenticatedPlatformException;
 use App\Services\Outbound\OutboundRequestFailedException;
 use DateTimeInterface;
 use Throwable;
@@ -15,6 +16,10 @@ class DistributionRetryPolicy
             return false;
         }
         if ($exception instanceof PlatformPublishBlockedException) {
+            return false;
+        }
+        // 平台登录态失效：重试无用，必须人工换 Cookie。
+        if ($exception instanceof UnauthenticatedPlatformException) {
             return false;
         }
         if ($exception instanceof OutboundRequestFailedException) {

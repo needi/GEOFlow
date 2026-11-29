@@ -77,19 +77,29 @@
                             <input type="radio" name="channel_type" value="platform_web" @checked($channelType === 'platform_web')>
                             <span class="text-sm font-semibold">平台网页（人工辅助发布）</span>
                         </label>
+                        <label class="mt-3 flex items-center gap-3 rounded-md border border-gray-200 bg-white p-4">
+                            <input type="radio" name="channel_type" value="platform_api" @checked($channelType === 'platform_api')>
+                            <span>
+                                <span class="block text-sm font-semibold text-gray-900">平台直连（知乎 / 掘金，无人值守）</span>
+                                <span class="mt-1 block text-sm text-gray-600">服务端持 Cookie 直连私有接口，秒级写入，Cookie 过期需重贴。</span>
+                            </span>
+                        </label>
                     </fieldset>
                     <div data-channel-type-panel="platform_web" @class(['hidden' => $channelType !== 'platform_web'])>
                         @include('admin.distribution._platform-web')
+                    </div>
+                    <div data-channel-type-panel="platform_api" @class(['hidden' => $channelType !== 'platform_api'])>
+                        @include('admin.distribution._platform-api')
                     </div>
 
                     <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
                         <div>
                             <label for="domain" class="block text-sm font-medium text-gray-700">{{ __('admin.distribution.field.domain') }} *</label>
-                            <input id="domain" name="domain" type="text" @required($channelType !== 'platform_web') value="{{ old('domain') }}" class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" placeholder="example.com">
+                            <input id="domain" name="domain" type="text" @required(! in_array($channelType, ['platform_web', 'platform_api'], true)) value="{{ old('domain') }}" class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" placeholder="example.com">
                         </div>
                         <div>
                             <label for="endpoint_url" class="block text-sm font-medium text-gray-700">{{ __('admin.distribution.field.endpoint_url') }} *</label>
-                            <input id="endpoint_url" name="endpoint_url" type="text" @required($channelType !== 'platform_web') value="{{ old('endpoint_url') }}" class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" placeholder="{{ __('admin.distribution.placeholder.endpoint_url') }}">
+                            <input id="endpoint_url" name="endpoint_url" type="text" @required(! in_array($channelType, ['platform_web', 'platform_api'], true)) value="{{ old('endpoint_url') }}" class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" placeholder="{{ __('admin.distribution.placeholder.endpoint_url') }}">
                             <p class="mt-1 text-xs text-gray-500">{{ __('admin.distribution.help.endpoint_url') }}</p>
                         </div>
                     </div>
@@ -334,13 +344,28 @@
         </div>
     </div>
     <script>
+        // 未选中的通道面板：控件 disabled，保证同名字段（如 append_source_link）只有当前通道提交。
+        function syncChannelTypePanels(value) {
+            document.querySelectorAll('[data-channel-type-panel]').forEach(function (panel) {
+                var hidden = panel.dataset.channelTypePanel !== value;
+                panel.classList.toggle('hidden', hidden);
+                panel.querySelectorAll('input, select, textarea').forEach(function (el) {
+                    el.disabled = hidden;
+                });
+            });
+        }
+        document.addEventListener('DOMContentLoaded', function () {
+            var checked = document.querySelector('[name="channel_type"]:checked');
+            if (checked) {
+                syncChannelTypePanels(checked.value);
+            }
+        });
         document.addEventListener('change', function (event) {
             if (event.target.matches('[name="channel_type"]')) {
-                document.querySelector('#domain').required = event.target.value !== 'platform_web';
-                document.querySelector('#endpoint_url').required = event.target.value !== 'platform_web';
-                document.querySelectorAll('[data-channel-type-panel]').forEach(function (panel) {
-                    panel.classList.toggle('hidden', panel.dataset.channelTypePanel !== event.target.value);
-                });
+                var noEndpoint = ['platform_web', 'platform_api'].includes(event.target.value);
+                document.querySelector('#domain').required = !noEndpoint;
+                document.querySelector('#endpoint_url').required = !noEndpoint;
+                syncChannelTypePanels(event.target.value);
             }
             if (event.target.matches('#generic_auth_type')) {
                 toggleGenericAuthFields();

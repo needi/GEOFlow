@@ -16,14 +16,27 @@ class OpenSourceReleaseScriptsTest extends TestCase
         $this->assertStringNotContainsString('"*backup*"', $script);
         $this->assertStringNotContainsString("':!*.md'", $script);
         $this->assertStringContainsString("'database/seeders/data/**'", $script);
+        foreach ([
+            'backups/**' => 'tracked root backups must not be published',
+            'status' => 'tracked local status files must not be published',
+            'password' => 'tracked local password files must not be published',
+            '.admin-pw' => 'tracked local admin password files must not be published',
+        ] as $path => $message) {
+            $this->assertStringContainsString($message, $script);
+            $this->assertStringContainsString('"'.$path.'"', $script);
+        }
     }
 
     public function test_release_sync_preserves_git_and_project_skills_while_excluding_runtime_artifacts(): void
     {
         $script = (string) file_get_contents(base_path('bin/git/prepare-open-source-release.sh'));
 
-        foreach (['.git', 'vendor/***', 'node_modules/***', 'public/build/***', '.env*'] as $excludedPath) {
+        foreach (['.git', 'vendor/***', 'node_modules/***', 'public/build/***', '.env*', 'backups/***', '.admin-pw', 'password', 'status', '.ops-dry-run-smoke.php'] as $excludedPath) {
             $this->assertStringContainsString("--exclude='{$excludedPath}'", $script);
+        }
+
+        foreach (['.env.example', '.env.prod.example'] as $includedTemplate) {
+            $this->assertStringContainsString("--include='{$includedTemplate}'", $script);
         }
 
         $this->assertStringNotContainsString("--exclude='.agents", $script);
