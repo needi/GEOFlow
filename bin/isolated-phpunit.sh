@@ -40,8 +40,8 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 printf '报告：%s\n临时容器：%s\n' "$REPORT" "$NAME"
-printf '测试范围：%s；源码来自当前项目工作树；网络关闭；不挂载宿主目录。\n' "$SUITE"
-docker run -d --name "$NAME" --network none --memory="${PHPUNIT_CONTAINER_MEMORY:-1g}" \
+printf '测试范围：%s；源码来自当前项目工作树；仅依赖安装阶段联网；不挂载宿主目录。\n' "$SUITE"
+docker run -d --name "$NAME" --network bridge --memory="${PHPUNIT_CONTAINER_MEMORY:-1g}" \
   --memory-swap="${PHPUNIT_CONTAINER_MEMORY:-1g}" \
   --entrypoint sh "$IMAGE" -c 'while :; do sleep 3600; done' >/dev/null
 docker exec "$NAME" mkdir -p "$WORK"
@@ -75,6 +75,14 @@ for PUBLIC_DIR in themes icons assets; do
     tar -C "$ROOT/public" -cf - "$PUBLIC_DIR" | docker exec -i "$NAME" tar -C "$WORK/public" -xf -
   fi
 done
+
+if ! docker exec -w "$WORK" "$NAME" sh -c 'test -x vendor/bin/phpunit'; then
+  if ! docker exec -w "$WORK" "$NAME" composer install --no-interaction --prefer-dist --no-scripts; then
+    printf '隔离容器 Composer 依赖安装失败；未运行 PHPUnit。\n' >&2
+    exit 1
+  fi
+fi
+docker network disconnect bridge "$NAME"
 
 MAX_FILES_PER_BATCH="${PHPUNIT_BATCH_FILES:-20}"
 [[ "$MAX_FILES_PER_BATCH" =~ ^[1-9][0-9]*$ ]] || { printf 'PHPUNIT_BATCH_FILES 必须是正整数\n' >&2; exit 2; }
