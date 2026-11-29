@@ -54,6 +54,10 @@ check_tracked_path "tracked macOS junk files must not be published" ".DS_Store"
 check_tracked_path "tracked macOS junk files must not be published" "**/.DS_Store"
 check_tracked_path "tracked temporary export files must not be published" "tmp-*"
 check_tracked_path "tracked archived secret backups must not be published" "docs/archived/backup_old/**"
+check_tracked_path "tracked root backups must not be published" "backups/**"
+check_tracked_path "tracked local status files must not be published" "status"
+check_tracked_path "tracked local password files must not be published" "password"
+check_tracked_path "tracked local admin password files must not be published" ".admin-pw"
 
 secret_matches=$(
   git grep -nE '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}' -- \

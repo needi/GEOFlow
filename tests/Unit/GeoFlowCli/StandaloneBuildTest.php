@@ -63,6 +63,9 @@ class StandaloneBuildTest extends TestCase
 
     public function test_build_publishes_an_immutable_signed_bundle_before_updating_its_pointer(): void
     {
+        if (! extension_loaded('sodium')) {
+            $this->markTestSkipped('签名构建测试需要 sodium 扩展。');
+        }
         $directory = sys_get_temp_dir().'/geoflow-build-test-'.bin2hex(random_bytes(8));
         mkdir($directory, 0700);
         mkdir($directory.'/bin', 0700);
@@ -123,6 +126,9 @@ class StandaloneBuildTest extends TestCase
 
     public function test_build_rejects_an_invalid_signing_key_before_running_composer(): void
     {
+        if (! extension_loaded('sodium')) {
+            $this->markTestSkipped('签名构建测试需要 sodium 扩展。');
+        }
         $directory = sys_get_temp_dir().'/geoflow-build-test-'.bin2hex(random_bytes(8));
         mkdir($directory, 0700);
         file_put_contents($directory.'/invalid-key', 'invalid');

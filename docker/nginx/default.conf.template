@@ -20,6 +20,8 @@ map $geoflow_forwarded_proto $geoflow_https {
     https on;
 }
 
+log_format geoflow_crawl '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" $status $body_bytes_sent "$http_referer" "$http_user_agent" "$host" "$http_x_forwarded_for"';
+
 server {
     listen 80 default_server;
     server_name _;
@@ -39,7 +41,7 @@ server {
     include /etc/nginx/snippets/geoflow-app.conf;
 
     location = /manifest.webmanifest {
-        access_log off;
+        access_log /var/log/geoflow-crawl/access.log geoflow_crawl;
         default_type application/manifest+json;
         add_header Cache-Control "no-cache, max-age=0, must-revalidate" always;
         add_header X-Content-Type-Options nosniff always;
@@ -49,7 +51,7 @@ server {
     }
 
     location = /service-worker.js {
-        access_log off;
+        access_log /var/log/geoflow-crawl/access.log geoflow_crawl;
         default_type application/javascript;
         add_header Cache-Control "no-cache, max-age=0, must-revalidate" always;
         add_header Service-Worker-Allowed "/" always;
@@ -61,7 +63,7 @@ server {
 
     location ^~ /build/assets/ {
         expires 1y;
-        access_log off;
+        access_log /var/log/geoflow-crawl/access.log geoflow_crawl;
         add_header Cache-Control "public, max-age=31536000, immutable";
         add_header Access-Control-Allow-Origin "*";
         add_header X-Content-Type-Options nosniff always;
@@ -73,7 +75,7 @@ server {
     location ^~ /themes/ {
         if ($uri !~* "^/themes/[A-Za-z0-9_-]+/.+[.](css|js|jpg|jpeg|gif|png|svg|ico|webp|avif|ttf|otf|woff|woff2|mp4|webm|ogv)$") { return 404; }
         if ($uri ~ "(?:^|/)[.]") { return 404; }
-        access_log off;
+        access_log /var/log/geoflow-crawl/access.log geoflow_crawl;
         add_header X-Content-Type-Options nosniff always;
         add_header Access-Control-Allow-Origin "*";
         add_header Cache-Control "public, max-age=300";
@@ -82,7 +84,7 @@ server {
 
     location ~* \.(?:css|js|jpg|jpeg|gif|png|svg|ico|webp|avif|ttf|otf|woff|woff2)$ {
         expires 5m;
-        access_log off;
+        access_log /var/log/geoflow-crawl/access.log geoflow_crawl;
         add_header Cache-Control "public, max-age=300";
         add_header Access-Control-Allow-Origin "*";
         add_header X-Content-Type-Options nosniff always;

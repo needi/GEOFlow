@@ -116,6 +116,15 @@ Schedule::command('geoflow:schedule-tasks')
     ->onOneServer()
     ->withoutOverlapping(10);
 
+/**
+ * GEO 定时复测：每分钟按项目间隔/预算/停机开关决定是否采样。
+ * 与 geoflow:schedule-tasks 分开：这条路径会真实调用模型，必须受预算约束。
+ */
+Schedule::command('geoflow:geo:schedule')
+    ->everyMinute()
+    ->onOneServer()
+    ->withoutOverlapping(20);
+
 Schedule::command('geoflow:recover-knowledge-syncs')
     ->everyFiveMinutes()
     ->onOneServer()
@@ -207,6 +216,11 @@ Schedule::command('hosted-sites:reconcile', [
     ->everyFiveMinutes()
     ->onOneServer()
     ->withoutOverlapping(10);
+
+Schedule::command('geoflow:geo:crawl-ingest')
+    ->everyMinute()
+    ->onOneServer()
+    ->withoutOverlapping(5);
 
 Schedule::command('geoflow:check-topic-temporal-state')->everyFiveMinutes()->onOneServer()->withoutOverlapping(5);
 

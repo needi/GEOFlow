@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'geo_projects' => 'GEO 项目',
+    'geo_project_detail' => 'GEO 项目详情',
     'topics' => '专题列表',
     'topic_create' => '新建专题',
     'topic_articles' => '选择专题文章',

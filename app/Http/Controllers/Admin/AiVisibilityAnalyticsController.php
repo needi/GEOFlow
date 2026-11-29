@@ -6,6 +6,7 @@ use App\Data\Ai\SystemAiIdentity;
 use App\Http\Controllers\Controller;
 use App\Jobs\CollectAiVisibilityKeywordJob;
 use App\Jobs\DetectAiVisibilityCompetitorsJob;
+use App\Models\Admin;
 use App\Models\AiVisibilityCompetitor;
 use App\Models\AiVisibilityRun;
 use App\Models\AiVisibilitySource;
@@ -17,6 +18,7 @@ use App\Services\Admin\Analytics\AiVisibilityAnalyticsFilter;
 use App\Services\Admin\Analytics\AiVisibilityAnalyticsService;
 use App\Services\Admin\Analytics\AiVisibilityCompetitorDetectionService;
 use App\Services\Admin\Analytics\AiVisibilityCompetitorReportService;
+use App\Services\GeoFlow\GeoAccessPolicy;
 use App\Services\GeoFlow\AiVisibility\AiVisibilityConfigurationResolver;
 use App\Services\GeoFlow\AiVisibility\AiVisibilityKeywordNormalizer;
 use App\Services\GeoFlow\AiVisibility\AiVisibilityService;
@@ -38,6 +40,7 @@ class AiVisibilityAnalyticsController extends Controller
         private readonly AiVisibilityCompetitorReportService $competitorReport,
         private readonly AiVisibilityConfigurationResolver $configuration,
         private readonly AiVisibilityService $visibility,
+        private readonly GeoAccessPolicy $access,
     ) {}
 
     public function refreshTerms(Request $request): RedirectResponse
@@ -68,7 +71,13 @@ class AiVisibilityAnalyticsController extends Controller
             'sites' => preg_split('/[|,\r\n]+/', (string) ($payload['sites'] ?? ''), -1, PREG_SPLIT_NO_EMPTY),
             'block_hosts' => preg_split('/[|,\r\n]+/', (string) ($payload['block_hosts'] ?? ''), -1, PREG_SPLIT_NO_EMPTY),
         ]);
-        $topic = ($payload['topic_id'] ?? null) ? AiVisibilityTopic::find((int) $payload['topic_id']) : null;
+        $topic = null;
+        if ($payload['topic_id'] ?? null) {
+            $topic = AiVisibilityTopic::query()->visibleTo($this->currentAdmin($request))->find((int) $payload['topic_id']);
+            if (! $topic instanceof AiVisibilityTopic) {
+                throw ValidationException::withMessages(['topic_id' => '该主题不存在或不属于当前账号。']);
+            }
+        }
         $run = $this->visibility->runDoubaoSearchCustom(
             $provider,
             (string) $payload['query'],
@@ -104,15 +113,34 @@ class AiVisibilityAnalyticsController extends Controller
             'topic_id' => ['required', 'integer', 'exists:ai_visibility_topics,id'],
         ]);
         $run = AiVisibilityRun::query()->whereIn('provider_type', AiVisibilityRun::SAMPLE_PROVIDERS)->findOrFail((int) $payload['run_id']);
-        $run->update(['ai_visibility_topic_id' => (int) $payload['topic_id']]);
+        $topic = AiVisibilityTopic::query()->visibleTo($this->currentAdmin($request))->findOrFail((int) $payload['topic_id']);
+        $run->update(['ai_visibility_topic_id' => (int) $topic->id]);
         if ($run->keyword_hash !== null && $run->keyword_hash !== AiVisibilityKeywordNormalizer::hash('')) {
             AiVisibilityTopicKeyword::query()->updateOrCreate(
                 ['keyword_hash' => $run->keyword_hash],
-                ['ai_visibility_topic_id' => (int) $payload['topic_id'], 'keyword' => $run->keyword],
+                ['ai_visibility_topic_id' => (int) $topic->id, 'keyword' => $run->keyword],
             );
         }
 
         return redirect()->route('admin.analytics.ai-visibility', ['ai_run' => $run->id])->with('message', '已归类');
+    }
+
+    /**
+     * 当前登录管理员。只用于主题/竞品的归属过滤；
+     * ai_visibility_runs 的页面聚合仍是全站口径（隔离二期，需改 analytics service）。
+     */
+    private function currentAdmin(Request $request): ?Admin
+    {
+        $admin = $request->user('admin');
+
+        return $admin instanceof Admin ? $admin : null;
+    }
+
+    private function ownerId(Request $request): ?int
+    {
+        $admin = $this->currentAdmin($request);
+
+        return $admin instanceof Admin ? (int) $admin->getKey() : null;
     }
 
     private function selectedRun(Request $request): ?AiVisibilityRun
@@ -128,6 +156,7 @@ class AiVisibilityAnalyticsController extends Controller
     public function __invoke(Request $request): View
     {
         $filter = AiVisibilityAnalyticsFilter::fromRequest($request->query());
+        $admin = $this->currentAdmin($request);
 
         return view('admin.analytics.ai-visibility', [
             'pageTitle' => __('admin.analytics.pages.ai_visibility.title'),
@@ -139,7 +168,7 @@ class AiVisibilityAnalyticsController extends Controller
                 'keywords' => Schema::hasTable('ai_visibility_runs')
                     ? AiVisibilityRun::query()->whereIn('provider_type', AiVisibilityRun::SAMPLE_PROVIDERS)->whereNotNull('keyword')->where('keyword', '!=', '')->distinct()->orderBy('keyword')->limit(1000)->pluck('keyword')
                     : collect(),
-                'visibilityTopics' => Schema::hasTable('ai_visibility_topics') ? AiVisibilityTopic::query()->orderBy('name')->get(['id', 'name']) : collect(),
+                'visibilityTopics' => Schema::hasTable('ai_visibility_topics') ? AiVisibilityTopic::query()->visibleTo($admin)->orderBy('name')->get(['id', 'name']) : collect(),
                 'providers' => [
                     AiVisibilityRun::PROVIDER_DOUBAO_ARK_RESPONSES,
                     AiVisibilityRun::PROVIDER_DOUBAO_SEARCH_CUSTOM,
@@ -153,7 +182,7 @@ class AiVisibilityAnalyticsController extends Controller
                 ? $this->competitorReport->stats(30)
                 : null,
             'competitors' => Schema::hasTable('ai_visibility_competitors')
-                ? AiVisibilityCompetitor::query()->select('id', 'name', 'aliases', 'is_active', 'source')->lazyById(200)->collect()
+                ? AiVisibilityCompetitor::query()->visibleTo($admin)->select('id', 'name', 'aliases', 'is_active', 'source')->lazyById(200)->collect()
                 : collect(),
             'topCitedUrls' => Schema::hasTable('ai_visibility_sources')
                 ? $this->topCitedUrls(30, 10)
@@ -213,8 +242,8 @@ class AiVisibilityAnalyticsController extends Controller
             ->all();
 
         AiVisibilityCompetitor::query()->updateOrCreate(
-            ['name' => Str::limit(trim($data['name']), 120, '')],
-            ['aliases' => $aliases, 'is_active' => true, 'source' => 'manual'],
+            ['name' => Str::limit(trim($data['name']), 120, ''), 'owner_admin_id' => $this->ownerId($request)],
+            ['aliases' => $aliases, 'is_active' => true, 'source' => 'manual', 'owner_admin_id' => $this->ownerId($request)],
         );
 
         return back()->with('message', __('admin.analytics.ai_visibility.competitors.saved'));
@@ -222,7 +251,8 @@ class AiVisibilityAnalyticsController extends Controller
 
     public function destroyCompetitor(Request $request, int $competitor): RedirectResponse
     {
-        AiVisibilityCompetitor::query()->whereKey($competitor)->delete();
+        $record = AiVisibilityCompetitor::query()->visibleTo($this->currentAdmin($request))->findOrFail($competitor);
+        $record->delete();
 
         return back()->with('message', __('admin.analytics.ai_visibility.competitors.deleted'));
     }

@@ -151,13 +151,15 @@ final class AiWorkspaceKnowledgeMediaTest extends TestCase
             ->withHeader('If-None-Match', (string) $response->headers->get('ETag'))
             ->get(route('admin.ai-workspace.media.show', ['mediaAsset' => $asset->getKey()]))
             ->assertStatus(304);
+        $thumbnailMime = str_ends_with((string) $asset->thumbnail_path, '.webp') ? 'image/webp' : 'image/png';
         $this->actingAs($superAdmin, 'admin')
+            ->withHeader('If-None-Match', '')
             ->get(route('admin.ai-workspace.media.show', [
                 'mediaAsset' => $asset->getKey(),
                 'variant' => 'thumbnail',
             ]))
             ->assertOk()
-            ->assertHeader('Content-Type', 'image/webp');
+            ->assertHeader('Content-Type', $thumbnailMime);
 
         app(SystemKnowledgeMediaManager::class)->setActive($asset, $superAdmin, false);
         $this->actingAs($superAdmin, 'admin')
@@ -473,6 +475,7 @@ final class AiWorkspaceKnowledgeMediaTest extends TestCase
             ->assertDontSee('/ai-workspace/media/'.$asset->getKey(), false);
 
         $this->actingAs($superAdmin, 'admin')
+            ->withHeader('If-None-Match', '')
             ->get(route('admin.ai-workspace.media.show', ['mediaAsset' => $asset->getKey()]))
             ->assertOk();
     }

@@ -25,6 +25,8 @@ class CommandMatrixTest extends TestCase
         mkdir($this->root.'/cwd', 0700, true);
         file_put_contents($this->root.'/payload.json', '{"name":"sample","ids":[3]}');
         file_put_contents($this->root.'/task-payload.json', '{"name":"sample","ids":[3],"need_review":true}');
+        file_put_contents($this->root.'/geo-status.json', '{"status":"done"}');
+        file_put_contents($this->root.'/geo-draft.json', '{"title":"Draft"}');
         file_put_contents($this->root.'/image.png', 'image bytes');
     }
 
@@ -40,6 +42,8 @@ class CommandMatrixTest extends TestCase
     {
         $tokens = array_map(fn (string $token): string => strtr($token, [
             '{json}' => $this->root.'/payload.json',
+            '{geo_status_json}' => $this->root.'/geo-status.json',
+            '{geo_draft_json}' => $this->root.'/geo-draft.json',
             '{task_json}' => $this->root.'/task-payload.json',
             '{image}' => $this->root.'/image.png',
         ]), $contract['tokens']);
@@ -112,11 +116,11 @@ class CommandMatrixTest extends TestCase
     }
 
     #[Test]
-    public function public_contract_keeps_39_operations_on_37_routes(): void
+    public function public_contract_keeps_42_operations_on_40_routes(): void
     {
-        $this->assertCount(39, self::contracts());
-        $this->assertCount(39, OperationRegistry::all());
-        $this->assertCount(37, OperationRegistry::routeSignatures());
+        $this->assertCount(42, self::contracts());
+        $this->assertCount(42, OperationRegistry::all());
+        $this->assertCount(40, OperationRegistry::routeSignatures());
     }
 
     /** @return iterable<string,array{array<string,mixed>}> */
@@ -357,6 +361,25 @@ class CommandMatrixTest extends TestCase
                 'articles/10/trash',
                 idempotencyKey: 'article-trash-10',
                 body: [],
+            ),
+            'geo.observations' => self::contract(
+                ['geo', 'observations', '7'],
+                'GET',
+                'geo/projects/7/observations',
+            ),
+            'geo.action-status' => self::contract(
+                ['geo', 'action-status', '12', '--json', '{geo_status_json}'],
+                'PATCH',
+                'geo/actions/12/status',
+                idempotencyKey: 'geo-action-status-12',
+                body: ['status' => 'done'],
+            ),
+            'geo.action-draft' => self::contract(
+                ['geo', 'action-draft', '12', '--json', '{geo_draft_json}'],
+                'POST',
+                'geo/actions/12/draft',
+                idempotencyKey: 'geo-action-draft-12',
+                body: ['title' => 'Draft'],
             ),
         ];
     }

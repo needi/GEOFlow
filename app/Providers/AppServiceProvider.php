@@ -23,6 +23,8 @@ use App\Services\Admin\AdminWelcomeModalService;
 use App\Services\Admin\DatabaseAiModelWriteLock;
 use App\Services\AiWorkspace\AiWorkspaceModelRuntime;
 use App\Services\AiWorkspace\TaskCreationFlow;
+use App\Services\GeoFlow\AiVisibilitySampler;
+use App\Services\GeoFlow\GeoVisibilitySampler;
 use App\Services\GeoFlow\AiVisibility\AiVisibilityTermCleaner;
 use App\Services\GeoFlow\AiVisibility\AiVisibilityTermCleanupClient;
 use App\Services\GeoFlow\AnonymousUsageTelemetry;
@@ -88,6 +90,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->bind(HostResolver::class, SystemHostResolver::class);
         $this->app->bind(AiVisibilityTermCleaner::class, AiVisibilityTermCleanupClient::class);
+        $this->app->bind(GeoVisibilitySampler::class, AiVisibilitySampler::class);
         $this->app->bind(ArticleAiQualityReviewer::class, LaravelArticleAiQualityReviewer::class);
         $this->app->bind(ArticleAiOptimizationRefiner::class, LaravelArticleAiOptimizationRefiner::class);
         $this->app->bind(AgentClient::class, UnixSocketAgentClient::class);

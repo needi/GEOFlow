@@ -1,0 +1,20 @@
+[
+  {
+    "query_text": "平邑县农产品供应链服务怎么选",
+    "provider": "deepseek_analysis",
+    "brand_mentioned": false,
+    "citation_count": 0,
+    "brand_position": null,
+    "authority_tier": "unknown",
+    "observed_at": "2026-11-20T00:00:00Z"
+  },
+  {
+    "query_text": "平邑县农产品供应链服务商有哪些",
+    "provider": "doubao_search_custom",
+    "brand_mentioned": true,
+    "citation_count": 2,
+    "brand_position": 2,
+    "authority_tier": "high",
+    "observed_at": "2026-11-20T00:00:00Z"
+  }
+]

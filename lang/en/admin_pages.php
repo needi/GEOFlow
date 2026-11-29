@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'geo_projects' => 'GEO Projects',
+    'geo_project_detail' => 'GEO Project Details',
     'topics' => 'Topic Management',
     'topic_create' => 'Create Topic',
     'topic_articles' => 'Select Topic Articles',

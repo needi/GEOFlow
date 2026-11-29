@@ -22,6 +22,7 @@ use App\Http\Middleware\GuardRecoveryWrites;
 use App\Http\Middleware\LimitArticleMarkdownExportRequestSize;
 use App\Http\Middleware\LogAdminActivity;
 use App\Http\Middleware\NormalizeRequestHost;
+use App\Http\Middleware\RecordGeoApiAudit;
 use App\Http\Middleware\RecordSiteViewLog;
 use App\Http\Middleware\RenderAiWorkspaceJsonErrors;
 use App\Http\Middleware\ResolveCurrentSite;
@@ -93,6 +94,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.recovery' => GuardRecoveryWrites::class,
             // 校验 Token scopes，如 api.scope:catalog:read
             'api.scope' => EnsureApiScope::class,
+            'geo.audit' => RecordGeoApiAudit::class,
             'browser.protocol' => EnsureBrowserOperationsProtocol::class,
             // Blade 后台：管理员会话鉴权（失败跳转 admin.login）
             'admin.auth' => AuthenticateAdminWeb::class,

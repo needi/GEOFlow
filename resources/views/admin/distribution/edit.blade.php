@@ -143,6 +143,9 @@
                     @if ($channel->isPlatformWeb())
                         @include('admin.distribution._platform-web')
                     @endif
+                    @if ($channel->isPlatformApi())
+                        @include('admin.distribution._platform-api')
+                    @endif
                     @if ($channel->isWordPressRest())
                         <div class="rounded-lg border border-blue-100 bg-blue-50 p-5">
                             <div class="mb-5">

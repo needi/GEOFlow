@@ -69,7 +69,7 @@ class TopicMigrationRollbackTest extends TestCase
         $columns = $this->domainColumns();
         $migrations = DB::table('migrations')->orderBy('id')->get()->toArray();
         try {
-            Artisan::call('migrate:rollback', ['--step' => 3, '--force' => true]);
+            Artisan::call('migrate:rollback', $this->topicRollbackOptions(3));
             $this->fail('Expected rollback to retain existing topic data.');
         } catch (RuntimeException $exception) {
             $this->assertStringContainsString('专题数据已存在', $exception->getMessage());
@@ -82,7 +82,7 @@ class TopicMigrationRollbackTest extends TestCase
     public function test_empty_topic_domain_can_roll_back_all_topic_migrations_and_reapply_them(): void
     {
         $task = Task::query()->create(['name' => 'Article task survives', 'content_type' => 'article', 'status' => 'paused']);
-        $this->assertSame(0, Artisan::call('migrate:rollback', ['--step' => 7, '--force' => true]));
+        $this->assertSame(0, Artisan::call('migrate:rollback', $this->topicRollbackOptions(7)));
         $this->assertFalse(Schema::hasTable('topics'));
         $this->assertFalse(Schema::hasTable('topic_build_runs'));
         $this->assertFalse(Schema::hasColumn('tasks', 'content_type'));
@@ -112,5 +112,28 @@ class TopicMigrationRollbackTest extends TestCase
     private function domainRowCounts(): array
     {
         return collect(array_keys($this->domainColumns()))->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->count()])->all();
+    }
+
+    private function topicRollbackOptions(int $steps): array
+    {
+        $paths = array_map(
+            fn (string $migration): string => database_path('migrations/'.$migration),
+            [
+                '2026_10_01_064730_create_topics_tables.php',
+                '2026_10_01_084859_add_topic_freshness_snapshots_and_runtime_state.php',
+                '2026_10_01_094730_add_topic_display_order.php',
+                '2026_10_01_094740_create_topic_paths.php',
+                '2026_10_02_000100_add_topic_execution_support.php',
+                '2026_10_02_000110_add_topic_dispatch_key.php',
+                '2026_10_02_000120_add_topic_review_records.php',
+            ],
+        );
+
+        return [
+            '--step' => max(DB::table('migrations')->count(), $steps),
+            '--path' => $paths,
+            '--realpath' => true,
+            '--force' => true,
+        ];
     }
 }

@@ -14,6 +14,7 @@ use App\Models\Author;
 use App\Models\Category;
 use App\Models\DistributionChannel;
 use App\Models\EnterpriseKnowledgeProject;
+use App\Models\GeoProject;
 use App\Models\ImageLibrary;
 use App\Models\KeywordLibrary;
 use App\Models\KnowledgeBase;
@@ -94,7 +95,7 @@ class AdminUiV3FullPageSmokeTest extends TestCase
             ->sortBy(fn (LaravelRoute $route): string => (string) $route->getName())
             ->values();
 
-        $this->assertCount(131, $shellRoutes);
+        $this->assertCount(133, $shellRoutes);
 
         foreach ($shellRoutes as $route) {
             $routeName = (string) $route->getName();
@@ -352,6 +353,10 @@ class AdminUiV3FullPageSmokeTest extends TestCase
             'status' => 'failed', 'phase' => 'failed', 'error_message' => 'Review fixture',
         ]);
         $admin = Admin::query()->where('username', 'ui_v3_reviewer')->firstOrFail();
+        $geoProject = GeoProject::query()->firstOrCreate(
+            ['slug' => 'ui-v3-review-geo-project'],
+            ['name' => 'UI V3 Review GEO Project', 'brand_name' => 'UI V3 Review', 'owner_admin_id' => $admin->id, 'status' => 'active'],
+        );
         $aiConversation = AiConversation::query()->firstOrCreate([
             'id' => '01987f84-7f01-7000-8000-000000000001',
         ], [
@@ -460,6 +465,7 @@ class AdminUiV3FullPageSmokeTest extends TestCase
         $topicRun = TopicBuildRun::query()->create(['request_key' => (string) Str::uuid(), 'site_key' => 'primary', 'topic_id' => $topic->id, 'owner_admin_id' => $admin->id, 'identity' => [], 'input' => [], 'status' => 'completed', 'phase' => 'finished', 'result' => [], 'finished_at' => now()]);
 
         return [
+            'admin.geo.projects.show' => ['project' => $geoProject->slug],
             'admin.link-pool.theme-adaptations.show' => ['adaptationId' => $adaptation->id],
             'admin.link-pool.campaigns.edit' => ['campaignId' => $linkCampaignId],
             'admin.ai-workspace.conversations.show' => ['conversation' => $aiConversation->id],

@@ -158,7 +158,10 @@ class ConfigurationRepository
             ) {
                 throw new CliException("配置锁路径在打开时发生变化: {$lockPath}");
             }
-            if (PHP_OS_FAMILY !== 'Windows' && ! chmod($lockPath, 0600)) {
+            $lockPermissionsReady = PHP_OS_FAMILY === 'Windows'
+                || (function_exists('fchmod') ? fchmod($lock, 0600) : chmod($lockPath, 0600));
+            clearstatcache(true, $lockPath);
+            if (PHP_OS_FAMILY !== 'Windows' && (! $lockPermissionsReady || ! chmod($lockPath, 0600))) {
                 throw new CliException("无法限制配置锁权限: {$lockPath}");
             }
             $securedPathStat = @lstat($lockPath);

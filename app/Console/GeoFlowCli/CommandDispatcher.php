@@ -99,6 +99,7 @@ final class CommandDispatcher
             'task', 'job' => (new TaskJobHandler($runtime))->handle($parsed->positionals[0]),
             'material' => (new MaterialHandler($runtime))->handle(),
             'article' => (new ArticleHandler($runtime))->handle(),
+            'geo' => (new GeoHandler($runtime))->handle(),
         };
         $context->flushWarnings();
 

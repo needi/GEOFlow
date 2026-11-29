@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'geo_projects' => 'GEO プロジェクト',
+    'geo_project_detail' => 'GEO プロジェクト詳細',
     'topics' => '特集管理',
     'topic_create' => '特集を作成',
     'topic_articles' => '特集の記事を選択',

@@ -19,6 +19,8 @@ use App\Models\ManualPublicationAccount;
 use App\Models\Task;
 use App\Services\BrowserOperations\ManualPublicationBrowserService;
 use App\Services\GeoFlow\ArticleCitationMarkerCleaner;
+use App\Services\GeoFlow\Distribution\PlatformApi\PlatformApiCatalog;
+use App\Services\GeoFlow\Distribution\PlatformApi\PlatformApiCredentialStore;
 use App\Services\GeoFlow\Distribution\PlatformWeb\PlatformCatalog;
 use App\Services\GeoFlow\Distribution\PlatformWeb\PlatformWebWorkOrderGuard;
 use App\Services\GeoFlow\DistributionChannelDeletionConfirmation;
@@ -60,6 +62,7 @@ class DistributionController extends Controller
         private readonly DistributionChannelOperationLeaseService $channelOperationLeaseService,
         private readonly HostedSiteArticleFingerprintService $hostedFingerprints,
         private readonly ArticleCitationMarkerCleaner $articleCitationMarkerCleaner,
+        private readonly PlatformApiCredentialStore $platformApiCredentials,
     ) {}
 
     public function index(Request $request): View
@@ -176,6 +179,17 @@ class DistributionController extends Controller
             return redirect()->route('admin.distribution.edit', ['channelId' => $channel->id])->with('message', __('admin.distribution.message.created'));
         }
 
+        if ($channel->isPlatformApi()) {
+            $cookie = trim((string) ($payload['platform_api_cookie'] ?? ''));
+            if ($cookie !== '') {
+                $this->platformApiCredentials->store($channel, $cookie);
+            }
+
+            return redirect()
+                ->route('admin.distribution.edit', ['channelId' => $channel->id])
+                ->with('message', __('admin.distribution.message.created'));
+        }
+
         $secret = $this->createChannelSecret($channel);
 
         return redirect()
@@ -252,6 +266,10 @@ class DistributionController extends Controller
                     && ($payload['platform'] ?? '') !== $lockedChannel->resolvedPlatformWebConfig()['platform']) {
                     throw ValidationException::withMessages(['platform' => '该渠道已有分发记录。变更平台请新建渠道。']);
                 }
+                if ($lockedChannel->isPlatformApi() && $lockedChannel->articleDistributions()->exists()
+                    && ($payload['platform'] ?? '') !== $lockedChannel->resolvedPlatformApiConfig()['platform']) {
+                    throw ValidationException::withMessages(['platform' => '该渠道已有分发记录。变更平台请新建渠道。']);
+                }
 
                 if (($payload['channel_type'] ?? 'geoflow_agent') === 'generic_http_api') {
                     $genericAuthType = (string) ($payload['generic_auth_type'] ?? 'bearer');
@@ -278,6 +296,10 @@ class DistributionController extends Controller
                     'status' => (string) $payload['status'],
                     'description' => filled($payload['description'] ?? null) ? (string) $payload['description'] : null,
                 ])->save();
+
+                if ($lockedChannel->isPlatformApi() && filled($payload['platform_api_cookie'] ?? null)) {
+                    $this->platformApiCredentials->store($lockedChannel, (string) $payload['platform_api_cookie']);
+                }
 
                 if ($lockedChannel->isWordPressRest() && filled($payload['wordpress_application_password'] ?? null)) {
                     DistributionChannelSecret::query()
@@ -1387,9 +1409,9 @@ class DistributionController extends Controller
     {
         $payload = $request->validate([
             'name' => ['required', 'string', 'max:120'],
-            'domain' => ['required_unless:channel_type,platform_web', 'nullable', 'string', 'max:255'],
-            'endpoint_url' => ['required_unless:channel_type,platform_web', 'nullable', 'string', 'max:500'],
-            'channel_type' => ['nullable', 'string', 'in:geoflow_agent,wordpress_rest,generic_http_api,platform_web'],
+            'domain' => ['required_unless:channel_type,platform_web,platform_api', 'nullable', 'string', 'max:255'],
+            'endpoint_url' => ['required_unless:channel_type,platform_web,platform_api', 'nullable', 'string', 'max:500'],
+            'channel_type' => ['nullable', 'string', 'in:geoflow_agent,wordpress_rest,generic_http_api,platform_web,platform_api'],
             'front_mode' => ['nullable', 'string', 'in:static,rewrite'],
             'template_key' => ['nullable', 'string', 'max:120'],
             'status' => ['required', 'string', 'in:active,paused'],
@@ -1398,6 +1420,11 @@ class DistributionController extends Controller
             'manual_publication_account_id' => ['nullable', 'integer'],
             'editor_url' => ['nullable', 'string', 'max:500'],
             'append_source_link' => ['nullable', 'boolean'],
+            'api_platform' => ['nullable', 'string', 'max:40'],
+            'platform_api_mode' => ['nullable', 'string', 'in:draft,publish'],
+            'platform_api_cookie' => ['nullable', 'string', 'max:20000'],
+            'platform_api_category_id' => ['nullable', 'string', 'max:60'],
+            'platform_api_tag_ids_text' => ['nullable', 'string', 'max:600'],
             'wordpress_username' => ['nullable', 'string', 'max:120'],
             'wordpress_application_password' => ['nullable', 'string', 'max:255'],
             'wordpress_post_status' => ['nullable', 'string', 'in:publish,draft,pending,private'],
@@ -1466,7 +1493,7 @@ class DistributionController extends Controller
         $payload['homepage_style_payload'] = $this->decodeOptionalFrontendJson($payload['homepage_style_json'] ?? null, 'homepage_style_json');
         $payload['homepage_modules_payload'] = $this->decodeOptionalFrontendJson($payload['homepage_modules_json'] ?? null, 'homepage_modules_json');
         $payload['home_carousel_slides_payload'] = $this->decodeOptionalFrontendJson($payload['home_carousel_slides_json'] ?? null, 'home_carousel_slides_json');
-        if ($payload['channel_type'] !== 'platform_web' && ! $this->isValidHttpEndpoint((string) $payload['endpoint_url'])) {
+        if (! in_array($payload['channel_type'], ['platform_web', 'platform_api'], true) && ! $this->isValidHttpEndpoint((string) $payload['endpoint_url'])) {
             throw ValidationException::withMessages([
                 'endpoint_url' => __('admin.distribution.validation.endpoint_url'),
             ]);
@@ -1489,6 +1516,28 @@ class DistributionController extends Controller
             $payload['editor_url'] = PlatformCatalog::editorUrl($platform, $editorUrl);
             $payload['endpoint_url'] = PlatformCatalog::origin($platform);
             $payload['domain'] = (string) parse_url($payload['endpoint_url'], PHP_URL_HOST);
+        }
+        if ($payload['channel_type'] === 'platform_api') {
+            $apiPlatform = (string) ($payload['api_platform'] ?? '');
+            if (! PlatformApiCatalog::isSupported($apiPlatform)) {
+                throw ValidationException::withMessages(['api_platform' => '请选择支持的直连平台（知乎 / 掘金）。']);
+            }
+            $payload['platform'] = $apiPlatform;
+            $payload['platform_api_tag_ids'] = array_values(array_filter(array_map(
+                static fn (string $v): string => trim($v),
+                explode(',', (string) ($payload['platform_api_tag_ids_text'] ?? ''))
+            )));
+            // Cookie 是高敏凭据：只允许超管配置该通道。
+            $actor = $request->user('admin');
+            if (! $actor?->isSuperAdmin() || $actor->status !== 'active') {
+                abort(403);
+            }
+            $meta = PlatformApiCatalog::meta($apiPlatform);
+            $payload['endpoint_url'] = (string) $meta['home'];
+            $payload['domain'] = (string) parse_url((string) $meta['home'], PHP_URL_HOST);
+            if (! PlatformApiCatalog::supportsPublish($apiPlatform)) {
+                $payload['platform_api_mode'] = 'draft';
+            }
         }
         if ($payload['channel_type'] === 'wordpress_rest') {
             if (! filled($payload['wordpress_username'] ?? null)) {
@@ -1852,6 +1901,27 @@ class DistributionController extends Controller
                 'editor_url' => $payload['editor_url'],
                 'append_source_link' => (bool) ($payload['append_source_link'] ?? false),
             ];
+        }
+        if ($channelType === 'platform_api') {
+            $existing = is_array($channel?->channel_config) ? $channel->channel_config : [];
+            $config = [
+                'article_text_ad_policy' => $articleTextAdPolicy,
+                'frontend_experience_mode' => $frontendExperienceMode,
+                'platform' => (string) ($payload['platform'] ?? 'zhihu'),
+                'mode' => (string) ($payload['platform_api_mode'] ?? 'draft'),
+                'append_source_link' => (bool) ($payload['append_source_link'] ?? false),
+                'category_id' => trim((string) ($payload['platform_api_category_id'] ?? '')),
+                'tag_ids' => array_values(array_filter(array_map(
+                    static fn ($v): string => trim((string) $v),
+                    (array) ($payload['platform_api_tag_ids'] ?? [])
+                ))),
+            ];
+            // 编辑时不传 Cookie 就沿用旧凭据，避免误清空。
+            if (! empty($existing['credential_encrypted'])) {
+                $config['credential_encrypted'] = $existing['credential_encrypted'];
+            }
+
+            return $this->withExistingFrontendCapabilitiesCache($config, $channel);
         }
         if ($channelType === 'generic_http_api') {
             $defaults = $channel?->resolvedGenericHttpConfig() ?? (new DistributionChannel)->resolvedGenericHttpConfig();
