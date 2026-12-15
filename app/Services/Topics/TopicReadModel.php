@@ -33,7 +33,24 @@ final class TopicReadModel
             $query->whereHas('publicRevision.articles', fn ($q) => $q->where('article_id', (int) $filters['article_id']));
         }
         $items = collect();
-        foreach ($query->lazy(100)->chunk(100) as $batch) {
+        $batches = function () use ($query, $limit): \Generator {
+            if ($limit !== null) {
+                foreach ($query->lazy(100)->chunk(100) as $batch) {
+                    yield $batch;
+                }
+
+                return;
+            }
+            // 全量列表不走 OFFSET 深分页：SQLite/MySQL 上 lazy(100) 逐页扫 5000 行约 7s（单次取全量仅 0.06s）。
+            // 先一次取回专题行，再按 100 条分批 load 关联，避免一次性水合全部 revision payload。
+            $topics = (clone $query)->setEagerLoads([])->get();
+            while ($topics->isNotEmpty()) {
+                $batch = $topics->splice(0, 100);
+                $batch->load(['publicRevision.articles']);
+                yield $batch;
+            }
+        };
+        foreach ($batches() as $batch) {
             app(TopicViewBuilder::class)->withReadBatch($siteKey, $batch, function () use ($batch, $items, $filters, $limit): void {
                 foreach ($batch as $topic) {
                     $view = $this->topics->publicView($topic);

@@ -10,7 +10,6 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -18,6 +17,16 @@ use Throwable;
 final class TopicFreshnessService
 {
     public const MODES = ['evergreen', 'composed_at', 'annual', 'version', 'as_of', 'event', 'rolling', 'none', 'monthly', 'recent'];
+
+    private const MAX_LENGTHS = [
+        'version' => 100, 'coverage_note' => 2000, 'timezone' => 100,
+        'effective_from' => 40, 'effective_to' => 40, 'public_from' => 40,
+        'last_verified_at' => 40, 'next_review_at' => 40, 'title_template' => 500,
+        'public_updates' => 5000,
+    ];
+
+    /** @var array<string, true>|null */
+    private static ?array $timezoneIndex = null;
 
     /** @return array<string, mixed> */
     public static function rules(string $prefix = 'freshness'): array
@@ -42,10 +51,67 @@ final class TopicFreshnessService
         ];
     }
 
+    /**
+     * 与 self::rules() 等价的轻量校验：读取路径每条专题都要调用，Laravel Validator 每次解析规则
+     * 约 1ms（5000 条专题约 5.7s）。字段规则新增/调整时需同步这里（tests/Feature/Topics/TopicFreshnessTest 覆盖）。
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    private function validatedInput(array $input): array
+    {
+        $allowed = array_fill_keys(['mode', 'year', 'month', 'version', 'coverage_note', 'valid_until', 'timezone',
+            'effective_from', 'effective_to', 'public_from', 'last_verified_at', 'next_review_at', 'title_template',
+            'expiry_action', 'public_updates'], true);
+        if (($unknown = array_diff_key($input, $allowed)) !== []) {
+            throw ValidationException::withMessages(['freshness' => '时效配置包含不支持的字段：'.implode('、', array_keys($unknown)).'。']);
+        }
+        $data = [];
+        foreach ($input as $key => $value) {
+            if ($value === null) {
+                continue;
+            }
+            $field = 'freshness.'.$key;
+            if ($key === 'mode' || $key === 'expiry_action') {
+                $choices = $key === 'mode' ? self::MODES : ['suppress_claims', 'historical'];
+                if (is_array($value) || ! in_array((string) $value, $choices, true)) {
+                    throw ValidationException::withMessages([$field => '取值不在允许范围内。']);
+                }
+            } elseif ($key === 'year' || $key === 'month') {
+                if (is_array($value) || filter_var($value, FILTER_VALIDATE_INT) === false) {
+                    throw ValidationException::withMessages([$field => '必须是整数。']);
+                }
+                $number = (int) $value;
+                [$min, $max] = $key === 'year' ? [2000, 2100] : [1, 12];
+                if ($number < $min || $number > $max) {
+                    throw ValidationException::withMessages([$field => "必须在 {$min} 到 {$max} 之间。"]);
+                }
+            } elseif ($key === 'valid_until') {
+                if (! is_string($value) && ! is_numeric($value)) {
+                    throw ValidationException::withMessages([$field => '日期格式须为 YYYY-MM-DD。']);
+                }
+                $date = @\DateTime::createFromFormat('!Y-m-d', (string) $value, new DateTimeZone('UTC'));
+                if ($date === false || $date->format('Y-m-d') != $value) {
+                    throw ValidationException::withMessages([$field => '日期格式须为 YYYY-MM-DD。']);
+                }
+            } else {
+                if (! is_string($value)) {
+                    throw ValidationException::withMessages([$field => '必须是文本。']);
+                }
+                if (mb_strlen($value) > self::MAX_LENGTHS[$key]) {
+                    throw ValidationException::withMessages([$field => '长度不能超过 '.self::MAX_LENGTHS[$key].' 个字符。']);
+                }
+            }
+            $data[$key] = $value;
+        }
+
+        return $data;
+    }
+
     /** @param array<string, mixed> $input @return array<string, mixed> */
     public function normalize(array $input): array
     {
-        $data = Validator::make(['freshness' => $input], self::rules())->validate()['freshness'];
+        $data = $this->validatedInput($input);
         $normalized = array_replace([
             'mode' => 'evergreen', 'year' => null, 'month' => null, 'version' => null,
             'coverage_note' => '', 'valid_until' => null, 'timezone' => 'Asia/Shanghai',
@@ -57,7 +123,8 @@ final class TopicFreshnessService
             $normalized[$key] = isset($normalized[$key]) ? (int) $normalized[$key] : null;
         }
         $timezone = $normalized['timezone'];
-        if (! in_array($timezone, DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC), true)) {
+        self::$timezoneIndex ??= array_fill_keys(DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC), true);
+        if (! isset(self::$timezoneIndex[$timezone])) {
             throw ValidationException::withMessages(['freshness.timezone' => '请填写有效的 IANA 时区，例如 Asia/Shanghai。']);
         }
         $dates = $this->dates($normalized);
