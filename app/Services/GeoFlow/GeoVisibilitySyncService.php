@@ -38,13 +38,12 @@ final class GeoVisibilitySyncService
     /** @param list<array<string,mixed>> $sources @return list<array<string,mixed>> */
     private function normalizeSources(GeoProject $project, array $sources): array
     {
-        $keys = array_map(static fn (array $source): string => (string) ($source['domain'] ?? $source['url'] ?? ''), $sources);
+        $keys = array_map($this->sourceKey(...), $sources);
         $resolutions = $this->tiers->resolveMany($keys, $project);
 
         $normalized = [];
-        foreach ($sources as $source) {
-            $key = (string) ($source['domain'] ?? $source['url'] ?? '');
-            $resolution = $resolutions[$key] ?? null;
+        foreach ($sources as $index => $source) {
+            $resolution = $resolutions[$keys[$index]] ?? null;
             $upstream = $this->authority((string) ($source['authority_level'] ?? 'unknown'));
 
             if ($resolution !== null && $resolution['tier'] !== GeoAuthorityTierResolver::TIER_UNKNOWN) {
@@ -80,20 +79,24 @@ final class GeoVisibilitySyncService
     public function persist(GeoProject $project, GeoQuery $query, array $run, array $sources, ?int $collectionCycleId = null): GeoObservation
     {
         return DB::transaction(function () use ($project, $query, $run, $sources, $collectionCycleId): GeoObservation {
+            $result = $this->evaluateRun($project, $query, $run, $sources);
+            $knownDomains = $project->sourceTargets()->pluck('domain')
+                ->mapWithKeys(fn (string $domain): array => [$this->tiers->normalizeHost($domain) => true])
+                ->all();
             foreach ($sources as $source) {
-                $domain = strtolower(trim((string) ($source['domain'] ?? '')));
-                if ($domain === '') continue;
-                $target = $project->sourceTargets()->firstOrNew(['domain' => $domain]);
-                $target->fill([
+                $domain = $this->tiers->normalizeHost($this->sourceKey($source));
+                if ($domain === '' || isset($knownDomains[$domain])) {
+                    continue;
+                }
+                $project->sourceTargets()->firstOrCreate(['domain' => $domain], [
                     'name' => $source['site_name'] ?? $source['title'] ?? $domain,
                     'authority_tier' => $this->authority((string) ($source['authority_level'] ?? 'unknown')),
                     'source_type' => $source['source_type'] ?? 'ai_citation',
                     'selection_reason' => '由 AI 可见度观测自动发现；需人工审核后纳入稳定信源清单。',
-                    'is_active' => true,
+                    'is_active' => false,
                 ]);
-                $target->save();
+                $knownDomains[$domain] = true;
             }
-            $result = $this->evaluateRun($project->fresh(), $query, $run, $sources);
             $o = $result['observation']; $e = $result['evaluation'];
             $observation = GeoObservation::query()->create([
                 'geo_project_id' => $project->id, 'geo_query_id' => $query->id, 'ai_visibility_run_id' => $run['id'] ?? null,
@@ -121,6 +124,13 @@ final class GeoVisibilitySyncService
         ])->all();
 
         return $this->persist($project, $query, $run->toArray(), $sources, $collectionCycleId);
+    }
+
+    private function sourceKey(array $source): string
+    {
+        $domain = trim((string) ($source['domain'] ?? ''));
+
+        return $domain !== '' ? $domain : (string) ($source['url'] ?? '');
     }
 
     private function authority(string $value): string

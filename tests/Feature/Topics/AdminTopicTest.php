@@ -28,9 +28,12 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class AdminTopicTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     #[DataProvider('malformedEditorShapes')]

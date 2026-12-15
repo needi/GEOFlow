@@ -71,7 +71,7 @@ class ArticleMarkdownExportService
      * @param  list<int>  $articleIds
      * @return array{token: string, path: string, filename: string, count: int}
      */
-    public function prepare(int $adminId, array $articleIds): array
+    public function prepare(int $adminId, array $articleIds, ?int $projectId = null): array
     {
         $articleIds = $this->validatedArticleIds($articleIds);
         if ($adminId < 1) {
@@ -79,7 +79,7 @@ class ArticleMarkdownExportService
         }
 
         $this->pruneExpired();
-        $this->assertArticlesAvailable($articleIds);
+        $this->assertArticlesAvailable($articleIds, $projectId);
         $this->assertStorageCapacity($adminId, afterBuild: false);
 
         [$token, $adminDirectory, $buildingDirectory, $zipPath] = $this->createExportPaths($adminId);
@@ -97,15 +97,16 @@ class ArticleMarkdownExportService
             $totalBytes = 0;
             $sequence = 0;
             foreach (array_chunk($articleIds, self::ARTICLE_CHUNK_SIZE) as $chunk) {
-                $articles = Article::query()
-                    ->select([
-                        'id', 'title', 'slug', 'excerpt', 'content', 'category_id', 'author_id',
-                        'original_keyword', 'keywords', 'meta_description', 'status', 'review_status',
-                        'is_ai_generated', 'is_hot', 'is_featured', 'created_at', 'updated_at', 'published_at',
-                    ])
-                    ->with(['category:id,name', 'author:id,name'])
-                    ->whereIn('id', $chunk)
-                    ->get()
+            $articles = Article::query()
+                ->select([
+                    'id', 'title', 'slug', 'excerpt', 'content', 'category_id', 'author_id',
+                    'original_keyword', 'keywords', 'meta_description', 'status', 'review_status',
+                    'is_ai_generated', 'is_hot', 'is_featured', 'created_at', 'updated_at', 'published_at',
+                ])
+                ->with(['category:id,name', 'author:id,name'])
+                ->whereIn('id', $chunk)
+                ->where('geo_project_id', $projectId)
+                ->get()
                     ->keyBy(static fn (Article $article): int => (int) $article->id);
 
                 foreach ($chunk as $articleId) {
@@ -144,7 +145,7 @@ class ArticleMarkdownExportService
             }
             $zipOpened = false;
             @chmod($zipPath, 0600);
-            $this->assertArticlesAvailable($articleIds);
+            $this->assertArticlesAvailable($articleIds, $projectId);
             $this->assertStorageCapacity($adminId, afterBuild: true);
 
             return [
@@ -330,10 +331,11 @@ class ArticleMarkdownExportService
     }
 
     /** @param list<int> $articleIds */
-    private function assertArticlesAvailable(array $articleIds): void
+    private function assertArticlesAvailable(array $articleIds, ?int $projectId = null): void
     {
         $availableIds = Article::query()
             ->whereIn('id', $articleIds)
+            ->when($projectId !== null, fn ($query) => $query->where('geo_project_id', $projectId))
             ->pluck('id')
             ->map(static fn (mixed $id): int => (int) $id)
             ->all();

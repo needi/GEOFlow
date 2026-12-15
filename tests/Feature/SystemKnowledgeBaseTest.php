@@ -11,11 +11,13 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 final class SystemKnowledgeBaseTest extends TestCase
 {
     use LazilyRefreshDatabase;
+    use WithGeoProjectContext;
 
     public function test_sync_command_installs_the_ai_workspace_system_knowledge_once(): void
     {

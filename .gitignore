@@ -1,4 +1,5 @@
 *.log
+deploy-*.log*
 .DS_Store
 __pycache__/
 *.py[cod]
@@ -36,3 +37,15 @@ password
 Homestead.json
 Homestead.yaml
 Thumbs.db
+.env.*
+!.env.example
+!.env.prod.example
+!.env.ui-v3.example
+/data/
+*.dump
+*.sql.gz
+/deploy-*.sh
+/docker-compose.override.yml
+/storage/framework/geoflow-upgrades/
+.gitignore.bak-*
+/bin/crawl-ingest-deploy.sh

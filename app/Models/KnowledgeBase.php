@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -21,6 +22,7 @@ class KnowledgeBase extends Model
 
     protected $fillable = [
         'name',
+        'geo_project_id',
         'description',
         'content',
         'ai_quality_content_hash',
@@ -53,6 +55,7 @@ class KnowledgeBase extends Model
     {
         return [
             'character_count' => 'integer',
+            'geo_project_id' => 'integer',
             'ai_quality_content_length' => 'integer',
             'used_task_count' => 'integer',
             'word_count' => 'integer',
@@ -82,6 +85,11 @@ class KnowledgeBase extends Model
     public function chunks(): HasMany
     {
         return $this->hasMany(KnowledgeChunk::class, 'knowledge_base_id');
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(GeoProject::class, 'geo_project_id');
     }
 
     public function factLibrary(): HasOne

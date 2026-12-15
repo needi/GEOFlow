@@ -25,10 +25,12 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class ApiArticleRiskWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
 
     private Admin $admin;
 
@@ -41,6 +43,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->setUpWithGeoProjectContext();
 
         Cache::flush();
         Queue::fake([ReconcileArticleAiQualityJob::class]);
@@ -70,6 +73,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
             'name' => 'API Risk Category',
             'slug' => 'api-risk-category',
         ]);
+        $project = $this->geoProjectFor($this->admin);
         $this->token = $this->admin
             ->createToken('api-article-risk', ['articles:read', 'articles:write', 'articles:publish'])
             ->plainTextToken;
@@ -125,7 +129,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
             ->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$writeOnlyToken)
-            ->postJson('/api/v1/articles', $this->articlePayload([
+            ->postJson('/api/v1/articles?project_id='.$this->geoProjectId(), $this->articlePayload([
                 'status' => 'published',
                 'review_status' => 'approved',
                 'risk_override_reason' => 'Attempted override.',
@@ -201,11 +205,11 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $first = $this->withHeaders([
             'Authorization' => 'Bearer '.$this->token,
             'X-Idempotency-Key' => 'risky-create-retry',
-        ])->postJson('/api/v1/articles', $payload);
+        ])->postJson('/api/v1/articles?project_id='.$this->geoProjectId(), $payload);
         $second = $this->withHeaders([
             'Authorization' => 'Bearer '.$this->token,
             'X-Idempotency-Key' => 'risky-create-retry',
-        ])->postJson('/api/v1/articles', $payload);
+        ])->postJson('/api/v1/articles?project_id='.$this->geoProjectId(), $payload);
 
         $first->assertStatus(409)
             ->assertJsonPath('error.code', 'article_risk_blocked');
@@ -327,7 +331,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $token = $this->admin->createToken('write-only-published-edit', ['articles:write'])->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->patchJson("/api/v1/articles/{$article->id}", [$field => $value])
+            ->patchJson("/api/v1/articles/{$article->id}?project_id={$this->geoProjectId()}", [$field => $value])
             ->assertForbidden()
             ->assertJsonPath('error.code', 'forbidden')
             ->assertJsonPath('error.details.required_scope', 'articles:publish');
@@ -344,7 +348,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $token = $this->admin->createToken('write-only-published-noop', ['articles:write'])->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->patchJson("/api/v1/articles/{$article->id}", ['content' => $article->content])
+            ->patchJson("/api/v1/articles/{$article->id}?project_id={$this->geoProjectId()}", ['content' => $article->content])
             ->assertOk()
             ->assertJsonPath('data.status', 'published');
 
@@ -358,7 +362,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $token = $this->admin->createToken('write-only-draft-edit', ['articles:write'])->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->patchJson("/api/v1/articles/{$article->id}", ['content' => 'Updated draft content.'])
+            ->patchJson("/api/v1/articles/{$article->id}?project_id={$this->geoProjectId()}", ['content' => 'Updated draft content.'])
             ->assertOk()
             ->assertJsonPath('data.status', 'draft')
             ->assertJsonPath('data.content', 'Updated draft content.');
@@ -374,7 +378,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         ]);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->patchJson("/api/v1/articles/{$article->id}", ['content' => 'Updated verified content.'])
+            ->patchJson("/api/v1/articles/{$article->id}?project_id={$this->geoProjectId()}", ['content' => 'Updated verified content.'])
             ->assertOk()
             ->assertJsonPath('data.status', 'published')
             ->assertJsonPath('data.content', 'Updated verified content.');
@@ -392,7 +396,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $before = $article->fresh()->getAttributes();
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->patchJson("/api/v1/articles/{$article->id}", ['content' => 'Updated content still needing human review.'])
+            ->patchJson("/api/v1/articles/{$article->id}?project_id={$this->geoProjectId()}", ['content' => 'Updated content still needing human review.'])
             ->assertUnprocessable()
             ->assertJsonPath('error.code', 'article_review_required');
 
@@ -410,7 +414,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         ]);
 
         $response = $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->patchJson("/api/v1/articles/{$article->id}", [
+            ->patchJson("/api/v1/articles/{$article->id}?project_id={$this->geoProjectId()}", [
                 'content' => 'Updated content that says review me.',
             ]);
 
@@ -436,7 +440,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $this->app->instance(ArticleRiskScanner::class, $scanner);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->patchJson("/api/v1/articles/{$article->id}", [
+            ->patchJson("/api/v1/articles/{$article->id}?project_id={$this->geoProjectId()}", [
                 'content' => 'Changed content that must roll back.',
             ])
             ->assertStatus(500)
@@ -460,7 +464,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         ]);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->patchJson("/api/v1/articles/{$article->id}", [
+            ->patchJson("/api/v1/articles/{$article->id}?project_id={$this->geoProjectId()}", [
                 'title' => $article->title,
                 'excerpt' => $article->excerpt,
                 'content' => $article->content,
@@ -487,7 +491,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $articleId = (int) $create->json('data.id');
 
         $review = $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$articleId}/review", [
+            ->postJson("/api/v1/articles/{$articleId}/review?project_id={$this->geoProjectId()}", [
                 'review_status' => 'approved',
                 'review_note' => 'Editorial review completed.',
                 'risk_override_reason' => 'A human editor confirmed this warning.',
@@ -507,7 +511,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         ]);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$articleId}/publish", [
+            ->postJson("/api/v1/articles/{$articleId}/publish?project_id={$this->geoProjectId()}", [
                 'risk_override_reason' => 'A human editor confirmed this warning.',
             ])
             ->assertOk()
@@ -526,7 +530,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
 
         $scan = app(ArticleRiskScanner::class)->record($article, 'fixture');
         $response = $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/review", [
+            ->postJson("/api/v1/articles/{$article->id}/review?project_id={$this->geoProjectId()}", [
                 'review_status' => 'approved',
                 'review_note' => 'Ordinary editorial note.',
             ]);
@@ -547,7 +551,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         Schema::drop('article_reviews');
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/review", [
+            ->postJson("/api/v1/articles/{$article->id}/review?project_id={$this->geoProjectId()}", [
                 'review_status' => 'approved',
                 'review_note' => 'This override must roll back.',
                 'risk_override_reason' => 'Explicitly accept this warning.',
@@ -579,7 +583,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         );
 
         $response = $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/publish");
+            ->postJson("/api/v1/articles/{$article->id}/publish?project_id={$this->geoProjectId()}");
 
         $response->assertStatus(409)
             ->assertJsonPath('error.code', 'article_not_publishable');
@@ -605,9 +609,9 @@ class ApiArticleRiskWorkflowTest extends TestCase
         ];
 
         $first = $this->withHeaders($headers)
-            ->postJson("/api/v1/articles/{$article->id}/publish");
+            ->postJson("/api/v1/articles/{$article->id}/publish?project_id={$this->geoProjectId()}");
         $second = $this->withHeaders($headers)
-            ->postJson("/api/v1/articles/{$article->id}/publish");
+            ->postJson("/api/v1/articles/{$article->id}/publish?project_id={$this->geoProjectId()}");
 
         $first->assertStatus(409)
             ->assertJsonPath('error.code', 'article_risk_blocked');
@@ -653,8 +657,8 @@ class ApiArticleRiskWorkflowTest extends TestCase
             'X-Idempotency-Key' => 'quality-pending-publish-retry',
         ];
 
-        $first = $this->withHeaders($headers)->postJson("/api/v1/articles/{$article->id}/publish");
-        $second = $this->withHeaders($headers)->postJson("/api/v1/articles/{$article->id}/publish");
+        $first = $this->withHeaders($headers)->postJson("/api/v1/articles/{$article->id}/publish?project_id={$this->geoProjectId()}");
+        $second = $this->withHeaders($headers)->postJson("/api/v1/articles/{$article->id}/publish?project_id={$this->geoProjectId()}");
 
         $first->assertOk()->assertJsonPath('data.status', 'draft')->assertJsonPath('data.publication_intent', 'immediate');
         $second->assertOk()->assertExactJson($first->json());
@@ -668,7 +672,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $article = $this->createArticle(['review_status' => 'approved']);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/publish")
+            ->postJson("/api/v1/articles/{$article->id}/publish?project_id={$this->geoProjectId()}")
             ->assertOk()
             ->assertJsonPath('data.status', 'published');
 
@@ -693,7 +697,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $this->app->instance(DistributionOrchestrator::class, $orchestrator);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/publish")
+            ->postJson("/api/v1/articles/{$article->id}/publish?project_id={$this->geoProjectId()}")
             ->assertOk()
             ->assertJsonPath('data.status', 'private')
             ->assertJsonPath('data.review_status', 'approved')
@@ -709,7 +713,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $this->app->instance(DistributionOrchestrator::class, $orchestrator);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/review", [
+            ->postJson("/api/v1/articles/{$article->id}/review?project_id={$this->geoProjectId()}", [
                 'review_status' => 'approved',
                 'review_note' => 'Ready for channel publication.',
             ])
@@ -731,7 +735,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $this->app->instance(DistributionOrchestrator::class, $orchestrator);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/review", [
+            ->postJson("/api/v1/articles/{$article->id}/review?project_id={$this->geoProjectId()}", [
                 'review_status' => 'approved',
                 'review_note' => 'Approved for storage only.',
             ])
@@ -746,7 +750,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $article = $this->createArticle(['review_status' => 'pending']);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/publish")
+            ->postJson("/api/v1/articles/{$article->id}/publish?project_id={$this->geoProjectId()}")
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'article_not_publishable');
 
@@ -771,7 +775,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         $this->app->instance(ArticleWorkflowTransitionService::class, $transitionService);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/publish")
+            ->postJson("/api/v1/articles/{$article->id}/publish?project_id={$this->geoProjectId()}")
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'article_not_publishable');
 
@@ -819,7 +823,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         );
 
         $response = $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/review", [
+            ->postJson("/api/v1/articles/{$article->id}/review?project_id={$this->geoProjectId()}", [
                 'review_status' => 'auto_approved',
                 'review_note' => 'Automatic approval cannot use this.',
             ]);
@@ -842,7 +846,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         ]);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/review", [
+            ->postJson("/api/v1/articles/{$article->id}/review?project_id={$this->geoProjectId()}", [
                 'review_status' => 'pending',
                 'review_note' => 'Needs another editorial pass.',
             ])
@@ -868,7 +872,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
         ]);
 
         $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson("/api/v1/articles/{$article->id}/review", [
+            ->postJson("/api/v1/articles/{$article->id}/review?project_id={$this->geoProjectId()}", [
                 'review_status' => 'rejected',
                 'review_note' => 'Claims require supporting sources.',
             ])
@@ -903,7 +907,7 @@ class ApiArticleRiskWorkflowTest extends TestCase
     private function postArticle(array $payload)
     {
         return $this->withHeader('Authorization', 'Bearer '.$this->token)
-            ->postJson('/api/v1/articles', $payload);
+            ->postJson('/api/v1/articles?project_id='.$this->geoProjectId(), $payload);
     }
 
     /** @param array<string, mixed> $overrides */

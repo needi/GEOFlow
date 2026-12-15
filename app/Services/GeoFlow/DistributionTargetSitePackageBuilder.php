@@ -14,7 +14,7 @@ class DistributionTargetSitePackageBuilder
     public function build(DistributionChannel $channel, string $keyId, string $plainSecret): array
     {
         $filename = 'geoflow-target-site-'.$this->slug((string) ($channel->domain ?: $channel->name)).'.zip';
-        $directory = storage_path('app/tmp/distribution-packages');
+        $directory = (string) config('geoflow.distribution_package_temp_path') ?: storage_path('app/tmp/distribution-packages');
         if (! is_dir($directory) && ! mkdir($directory, 0755, true) && ! is_dir($directory)) {
             throw new RuntimeException('目标站点包临时目录创建失败');
         }
@@ -1180,7 +1180,7 @@ function articlePermalinkReservedFirstSegments(): array
 {
     return [
         '_boost', '_debugbar', 'about', 'admin', 'api', 'app', 'archive', 'assets', 'broadcasting', 'build',
-        'category', 'config.php', 'css', 'favicon.ico', 'forms', 'geoflow-agent', 'horizon',
+        'category', 'config.php', 'css', 'diagnosis', 'favicon.ico', 'forms', 'geoflow-agent', 'horizon',
         'images', 'index.php', 'js', 'livewire', 'llms.txt', 'robots.txt', 'sanctum',
         'sitemap.txt', 'sitemap.xml', 'sitemaps', 'storage', 'theme-assets', 'themes', 'topics', 'up', 'vendor',
     ];

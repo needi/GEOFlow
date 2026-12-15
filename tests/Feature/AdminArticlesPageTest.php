@@ -23,6 +23,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 /**
  * 后台文章页（Blade）最小可用测试：鉴权、列表渲染、创建/编辑页路由。
@@ -30,6 +31,13 @@ use Tests\TestCase;
 class AdminArticlesPageTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpWithGeoProjectContext();
+    }
 
     public function test_guest_is_redirected_to_admin_login_when_visiting_articles_page(): void
     {
@@ -90,9 +98,7 @@ class AdminArticlesPageTest extends TestCase
                 ->assertSee('data-articles-navigation', false)
                 ->assertSee(AdminWeb::routePath('admin.articles.index'), false)
                 ->assertSee(AdminWeb::routePath('admin.categories.index'), false)
-                ->assertSee(AdminWeb::routePath('admin.topics.index'), false)
-                ->assertSee(AdminWeb::routePath('admin.articles.index', ['review_status' => 'pending']).'#article-list', false)
-                ->assertSee(AdminWeb::routePath('admin.articles.index', ['trashed' => 1]), false);
+                ->assertSee(AdminWeb::routePath('admin.topics.index'), false);
 
             $document = new \DOMDocument;
             $document->loadHTML((string) $response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
@@ -112,6 +118,15 @@ class AdminArticlesPageTest extends TestCase
                 $url,
             );
             self::assertSame(5, $xpath->query('.//*[@data-articles-navigation-dot]', $navigation)?->length, $url);
+            $reviewHref = $xpath->query('.//*[@data-articles-navigation-item="review"]', $navigation)?->item(0)?->getAttribute('href');
+            self::assertSame('/geo_admin/articles', parse_url((string) $reviewHref, PHP_URL_PATH), $url);
+            parse_str((string) parse_url((string) $reviewHref, PHP_URL_QUERY), $reviewQuery);
+            self::assertSame('pending', $reviewQuery['review_status'] ?? null, $url);
+            self::assertSame('article-list', parse_url((string) $reviewHref, PHP_URL_FRAGMENT), $url);
+            $trashHref = $xpath->query('.//*[@data-articles-navigation-item="trash"]', $navigation)?->item(0)?->getAttribute('href');
+            self::assertSame('/geo_admin/articles', parse_url((string) $trashHref, PHP_URL_PATH), $url);
+            parse_str((string) parse_url((string) $trashHref, PHP_URL_QUERY), $trashQuery);
+            self::assertSame('1', $trashQuery['trashed'] ?? null, $url);
             self::assertSame(1, $activeItems?->length, $url);
             self::assertSame(
                 $activeKey,
@@ -251,7 +266,6 @@ class AdminArticlesPageTest extends TestCase
             ->assertSee(__('admin.articles.stats.draft'))
             ->assertSee(__('admin.articles.stats.pending_review'))
             ->assertSee('id="article-list"', false)
-            ->assertSee(route('admin.articles.index', ['review_status' => 'pending']).'#article-list', false)
             ->assertViewHas('stats', fn (array $stats): bool => $stats['pending_review'] === 1
                 && $stats['draft'] === 1
                 && $stats['published'] === 2

@@ -30,9 +30,12 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class TopicIntegrationSafetyTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     public function test_final_api_tasks_write_without_publish_scope_cannot_activate_auto_publish(): void
@@ -43,7 +46,7 @@ class TopicIntegrationSafetyTest extends TestCase
         $library = TitleLibrary::query()->create(['name' => 'Scoped API topic titles']);
         Title::query()->create(['library_id' => $library->id, 'title' => 'GEO Guide']);
         $token = $actor->createToken('topic-no-publish', ['tasks:write', 'tasks:read'])->plainTextToken;
-        $response = $this->withHeader('Authorization', 'Bearer '.$token)->postJson('/api/v1/tasks', [
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)->postJson('/api/v1/tasks?project_id='.$this->geoProjectId(), [
             'content_type' => 'topic', 'name' => 'Topic API scope check', 'target_site_key' => 'primary',
             'title_library_id' => $library->id, 'ai_model_id' => $model->id, 'topic_limit' => 3,
             'publish_interval' => 3600, 'status' => 'active', 'topic_settings' => ['after' => 'auto_publish'],
@@ -61,11 +64,11 @@ class TopicIntegrationSafetyTest extends TestCase
         Queue::fake();
         $actor = $this->actor();
         $token = $actor->createToken('topic-scope', ['tasks:read', 'tasks:write'])->plainTextToken;
-        $response = $this->withHeader('Authorization', 'Bearer '.$token)->postJson('/api/v1/tasks', ['content_type' => 'topic', 'name' => 'Safe default topic', 'target_site_key' => 'primary', 'topic_limit' => 3, 'publish_interval' => 3600, 'status' => 'paused']);
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)->postJson('/api/v1/tasks?project_id='.$this->geoProjectId(), ['content_type' => 'topic', 'name' => 'Safe default topic', 'target_site_key' => 'primary', 'topic_limit' => 3, 'publish_interval' => 3600, 'status' => 'paused']);
         $response->assertCreated();
         $task = Task::query()->where('name', 'Safe default topic')->firstOrFail();
         $this->assertSame('review_then_publish', $task->topic_settings['after']);
-        $this->patchJson('/api/v1/tasks/'.$task->id, ['topic_config_version' => $task->topic_config_version, 'topic_settings' => ['after' => 'auto_publish']])->assertForbidden();
+        $this->patchJson('/api/v1/tasks/'.$task->id.'?project_id='.$this->geoProjectId(), ['topic_config_version' => $task->topic_config_version, 'topic_settings' => ['after' => 'auto_publish']])->assertForbidden();
         $this->assertSame('review_then_publish', $task->fresh()->topic_settings['after']);
     }
 
@@ -78,8 +81,8 @@ class TopicIntegrationSafetyTest extends TestCase
         $task = app(TopicTaskService::class)->save(['name' => 'Receipt task', 'target_site_key' => 'primary', 'title_library_id' => $lib->id, 'ai_model_id' => $this->model()->id, 'topic_limit' => 3, 'publish_interval' => 3600, 'status' => 'active'], $actor);
         $token = $actor->createToken('receipt', ['tasks:write', 'articles:publish'])->plainTextToken;
         $key = (string) Str::uuid();
-        $this->withHeader('Authorization', 'Bearer '.$token)->withHeader('X-Client-Request-Id', $key)->postJson('/api/v1/tasks/'.$task->id.'/enqueue', ['job_type' => 'generate_topic'])->assertCreated();
-        $this->postJson('/api/v1/tasks/'.$task->id.'/enqueue', ['job_type' => 'generate_topic'])->assertOk()->assertJsonPath('data.replayed', true);
+        $this->withHeader('Authorization', 'Bearer '.$token)->withHeader('X-Client-Request-Id', $key)->postJson('/api/v1/tasks/'.$task->id.'/enqueue?project_id='.$this->geoProjectId(), ['job_type' => 'generate_topic'])->assertCreated();
+        $this->postJson('/api/v1/tasks/'.$task->id.'/enqueue?project_id='.$this->geoProjectId(), ['job_type' => 'generate_topic'])->assertOk()->assertJsonPath('data.replayed', true);
         $this->assertSame('generate_topic', $task->taskRuns()->firstOrFail()->meta['job_type']);
     }
 

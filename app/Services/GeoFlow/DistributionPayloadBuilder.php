@@ -168,7 +168,7 @@ class DistributionPayloadBuilder
         }
 
         if (str_starts_with($relativePath, 'storage/')) {
-            return storage_path('app/public/'.substr($relativePath, strlen('storage/')));
+            return rtrim((string) config('geoflow.public_storage_path', storage_path('app/public')), '/').'/'.substr($relativePath, strlen('storage/'));
         }
 
         return $publicPath;

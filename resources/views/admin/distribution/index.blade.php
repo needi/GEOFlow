@@ -6,6 +6,12 @@
     @php($canDeleteChannels = auth('admin')->user() instanceof \App\Models\Admin && auth('admin')->user()->isSuperAdmin())
 
     <div class="space-y-8 px-4 sm:px-0">
+        @if($project)
+            <div class="flex flex-wrap items-center justify-between gap-2 border-l-4 border-blue-600 bg-blue-50 px-4 py-3 text-sm">
+                <span><strong>项目：{{ $project->name }}</strong> · 仅显示该项目绑定站点和分发记录</span>
+                <a class="text-blue-700 underline" href="{{ route('admin.geo.projects.show', $project->slug) }}">返回项目</a>
+            </div>
+        @endif
         <header class="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
             <div class="min-w-0 flex-1">
                 <div class="sr-only">
@@ -19,10 +25,12 @@
                     <i data-lucide="list-checks" class="h-4 w-4"></i>
                     {{ __('admin.distribution.button.sync_settings_selected') }}
                 </button>
+                @unless($project)
                 <a href="{{ route('admin.distribution.create') }}" class="inline-flex min-h-10 items-center gap-2 rounded-md border border-blue-600 bg-blue-600 px-4 text-sm font-medium text-white transition-[background-color,border-color,transform] duration-150 [@media(hover:hover)]:hover:border-blue-700 [@media(hover:hover)]:hover:bg-blue-700 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
                     <i data-lucide="plus" class="h-4 w-4"></i>
                     {{ __('admin.distribution.button.create') }}
                 </a>
+                @endunless
             </div>
         </header>
 
@@ -132,6 +140,7 @@
             </div>
         </div>
 
+        @unless($project)
         <section data-default-site-management class="overflow-hidden rounded-lg bg-white shadow">
             <div class="flex flex-col gap-5 border-b border-gray-200 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
                 <div class="flex min-w-0 items-start gap-4">
@@ -200,6 +209,7 @@
                 </div>
             </div>
         </section>
+        @endunless
 
         <div data-external-distribution-channels class="rounded-lg bg-white shadow">
             <div class="border-b border-gray-200 px-6 py-4">
@@ -244,7 +254,7 @@
                                     </td>
                                     <td class="px-6 py-4 text-sm">
                                         <div class="flex items-center gap-3">
-                                            <a href="{{ $channel->isHostedSite() ? route('admin.distribution.hosted-sites.show', $channel) : route('admin.distribution.show', ['channelId' => (int) $channel->id]) }}" class="text-blue-600 hover:text-blue-800">{{ __('admin.button.view') }}</a>
+                                            <a href="{{ $channel->isHostedSite() ? route('admin.distribution.hosted-sites.show', $channel) : route('admin.distribution.show', ['channelId' => (int) $channel->id, 'project_id' => $projectId]) }}" class="text-blue-600 hover:text-blue-800">{{ __('admin.button.view') }}</a>
                                             @if ($channel->status === 'deleting')
                                                 @if ($canDeleteChannels)
                                                     <a href="{{ route('admin.distribution.delete', ['channelId' => (int) $channel->id]) }}" class="font-medium text-amber-700 hover:text-amber-900">{{ __('admin.distribution.delete.button.continue') }}</a>

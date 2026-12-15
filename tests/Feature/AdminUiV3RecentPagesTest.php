@@ -6,10 +6,12 @@ use App\Models\Admin;
 use App\Support\AdminUiRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class AdminUiV3RecentPagesTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
 
     public function test_recent_pages_are_scoped_sanitized_and_deduplicated(): void
     {
@@ -24,6 +26,7 @@ class AdminUiV3RecentPagesTest extends TestCase
         ]);
         $sessionKey = AdminUiRegistry::RECENT_SESSION_KEY.'.'.$admin->id;
 
+        $this->setUpWithGeoProjectContext();
         $this->withSession([Admin::AUTH_VERSION_SESSION_KEY => 1])->actingAs($admin, 'admin');
         $this->get(route('admin.analytics'))->assertOk();
         $this->assertSame(['admin.analytics'], array_column(session($sessionKey), 'route'));

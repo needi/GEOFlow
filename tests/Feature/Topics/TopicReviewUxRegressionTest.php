@@ -12,9 +12,12 @@ use App\Services\Topics\TopicService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class TopicReviewUxRegressionTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     public function test_publish_saves_current_editor_content_and_sources_in_one_user_action(): void

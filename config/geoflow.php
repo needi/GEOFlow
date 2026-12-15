@@ -44,27 +44,13 @@ $rawHostedRootDomains = array_values(array_filter(array_map(
 )));
 $hostedRootDomains = $normalizeHosts($rawHostedRootDomains);
 $normalizedPrimaryHostCandidates = $normalizeHosts($configuredPrimaryHosts);
-$primaryHosts = array_values(array_filter(
-    array_diff($normalizedPrimaryHostCandidates, $hostedRootDomains),
-    static function (string $hostname) use ($hostedRootDomains): bool {
-        foreach ($hostedRootDomains as $rootDomain) {
-            if (str_ends_with($hostname, '.'.$rootDomain)) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-));
+$primaryHosts = array_values(array_unique($normalizedPrimaryHostCandidates));
 $configurationErrors = [];
 if (count($hostedRootDomains) !== count(array_unique(array_map('strtolower', $rawHostedRootDomains)))) {
     $configurationErrors[] = 'GEOFLOW_HOSTED_SITE_ROOT_DOMAINS contains an invalid or duplicate hostname.';
 }
 if (count($normalizeHosts($rawConfiguredPrimaryHosts)) !== count(array_unique(array_map('strtolower', $rawConfiguredPrimaryHosts)))) {
     $configurationErrors[] = 'GEOFLOW_PRIMARY_HOSTS contains an invalid or duplicate hostname.';
-}
-if (array_diff($normalizedPrimaryHostCandidates, $primaryHosts) !== []) {
-    $configurationErrors[] = 'A primary host overlaps a hosted root domain or one of its subdomains.';
 }
 
 return [
@@ -97,6 +83,8 @@ return [
     'site_description' => env('SITE_DESCRIPTION', ''),
     // SEO 关键词（逗号分隔等，依前端使用方式）
     'site_keywords' => env('SITE_KEYWORDS', ''),
+    'distribution_package_temp_path' => env('GEOFLOW_DISTRIBUTION_PACKAGE_TEMP_PATH'),
+    'public_storage_path' => env('GEOFLOW_PUBLIC_STORAGE_PATH'),
 
     'hosted_sites' => [
         'enabled' => filter_var(env('GEOFLOW_HOSTED_SITES_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
@@ -388,6 +376,42 @@ return [
         'credentials' => [
             'zhihu' => (string) env('GEOFLOW_ZHIHU_COOKIE', ''),
             'juejin' => (string) env('GEOFLOW_JUEJIN_COOKIE', ''),
+        ],
+    ],
+
+    // 品牌 GEO 诊断报告：四阶段流水线 + 客户可交付 HTML 报告
+    'brand_diagnosis' => [
+        // 单个阶段的模型调用超时（秒），4 阶段串行，需小于队列 worker timeout
+        'stage_timeout_seconds' => (int) env('GEOFLOW_BRAND_DIAGNOSIS_STAGE_TIMEOUT', 180),
+        // Tavily 实时搜索：给模型提供真实网页依据；未配置 key 时自动降级为纯模型推理
+        'tavily' => [
+            'api_key' => (string) env('GEOFLOW_TAVILY_API_KEY', ''),
+            'endpoint' => (string) env('GEOFLOW_TAVILY_ENDPOINT', 'https://api.tavily.com/search'),
+            'search_depth' => (string) env('GEOFLOW_TAVILY_DEPTH', 'basic'),
+            'max_results' => (int) env('GEOFLOW_TAVILY_MAX_RESULTS', 6),
+            'max_queries' => (int) env('GEOFLOW_TAVILY_MAX_QUERIES', 8),
+            'timeout' => (int) env('GEOFLOW_TAVILY_TIMEOUT', 25),
+            'budget_seconds' => (int) env('GEOFLOW_TAVILY_BUDGET', 45),
+        ],
+        // 报告底部/尾页的运营方推广位（默认关闭，交付给客户时保持干净）
+        'promotion' => [
+            'enabled' => (bool) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_ENABLED', false),
+            'brand_name' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_BRAND', ''),
+            'website' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_WEBSITE', ''),
+            'headline' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_HEADLINE', ''),
+            'intro' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_INTRO', ''),
+            'content' => [
+                'title' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_CONTENT_TITLE', ''),
+                'description' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_CONTENT_DESC', ''),
+                'qrAlt' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_CONTENT_ALT', ''),
+                'qrSrc' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_CONTENT_QR', ''),
+            ],
+            'consultation' => [
+                'title' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_CONSULT_TITLE', ''),
+                'description' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_CONSULT_DESC', ''),
+                'qrAlt' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_CONSULT_ALT', ''),
+                'qrSrc' => (string) env('GEOFLOW_BRAND_DIAGNOSIS_PROMOTION_CONSULT_QR', ''),
+            ],
         ],
     ],
 

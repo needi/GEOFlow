@@ -13,6 +13,7 @@ use App\Models\ArticleDistribution;
 use App\Models\DistributionChannel;
 use App\Models\DistributionChannelSecret;
 use App\Models\DistributionLog;
+use App\Models\GeoProject;
 use App\Models\LeadForm;
 use App\Models\ManualPublication;
 use App\Models\ManualPublicationAccount;
@@ -67,7 +68,21 @@ class DistributionController extends Controller
 
     public function index(Request $request): View
     {
-        $channels = DistributionChannel::query()
+        $projectId = filter_var($request->query('project_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+        $project = $projectId ? GeoProject::query()->visibleTo($request->user('admin'))->findOrFail($projectId) : null;
+        if ($project) {
+            abort_unless($request->user('admin')?->isSuperAdmin(), 403);
+        }
+        $channelQuery = DistributionChannel::query();
+        if ($projectId !== null) {
+            $channelQuery->whereHas('hostedSiteProfile', fn ($query) => $query->where('geo_project_id', $projectId));
+        }
+        $channelScope = static function ($query) use ($projectId): void {
+            if ($projectId !== null) {
+                $query->whereHas('hostedSiteProfile', fn ($profile) => $profile->where('geo_project_id', $projectId));
+            }
+        };
+        $channels = $channelQuery
             ->with('activeSecret')
             ->withCount([
                 'articleDistributions as pending_count' => fn ($query) => $query->whereIn('status', ['queued', 'sending']),
@@ -77,29 +92,30 @@ class DistributionController extends Controller
             ->get();
 
         $stats = [
-            'total' => DistributionChannel::query()->count(),
-            'active' => DistributionChannel::query()->where('status', 'active')->count(),
-            'pending' => ArticleDistribution::query()->whereIn('status', ['queued', 'sending'])->count(),
-            'failed' => ArticleDistribution::query()->whereIn('status', ['failed', 'outcome_unknown'])->count(),
+            'total' => (clone $channelQuery)->count(),
+            'active' => (clone $channelQuery)->where('status', 'active')->count(),
+            'pending' => ArticleDistribution::query()->whereIn('status', ['queued', 'sending'])->whereHas('channel', $channelScope)->count(),
+            'failed' => ArticleDistribution::query()->whereIn('status', ['failed', 'outcome_unknown'])->whereHas('channel', $channelScope)->count(),
         ];
 
-        $defaultSiteFormStats = Schema::hasTable('lead_forms')
+        $defaultSiteFormStats = $project ? null : (Schema::hasTable('lead_forms')
             ? LeadForm::query()
                 ->selectRaw(
                     'COUNT(*) as total, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as active',
                     [LeadForm::STATUS_ACTIVE]
                 )
                 ->first()
-            : null;
+            : null);
         $defaultSite = [
             'name' => SiteSettingsBag::get('site_name', (string) config('geoflow.site_name', 'GEOFlow')),
             'url' => route('site.home'),
-            'published_articles' => Article::query()->published()->count(),
+            'published_articles' => $project ? Article::query()->published()->where('geo_project_id', $project->id)->count() : Article::query()->published()->count(),
             'forms_total' => (int) ($defaultSiteFormStats?->total ?? 0),
             'forms_active' => (int) ($defaultSiteFormStats?->active ?? 0),
         ];
 
         $logsQuery = DistributionLog::query()
+            ->when($projectId !== null, fn ($query) => $query->whereHas('channel.hostedSiteProfile', fn ($profile) => $profile->where('geo_project_id', $projectId)))
             ->with('channel:id,name')
             ->with('article:id,title,slug')
             ->orderByDesc('id');
@@ -118,6 +134,8 @@ class DistributionController extends Controller
             'pageTitle' => __('admin.distribution.page_title'),
             'activeMenu' => 'distribution',
             'adminSiteName' => AdminWeb::siteName(),
+            'project' => $project,
+            'projectId' => $projectId,
             'channels' => $channels,
             'defaultSite' => $defaultSite,
             'channelSyncSummaries' => $channels
@@ -1123,8 +1141,12 @@ class DistributionController extends Controller
         return $this->syncPreviewView('single', collect([$channel]));
     }
 
-    public function previewSyncSettingsAll(): View
+    public function previewSyncSettingsAll(Request $request): View|RedirectResponse
     {
+        if ($request->query('project_id')) {
+            return redirect()->route('admin.distribution.index', ['project_id' => $request->query('project_id')])
+                ->withErrors('项目模式不能执行全站批量同步，请使用项目内所选渠道同步。');
+        }
         $channels = $this->syncableAgentChannelsQuery()
             ->orderBy('id')
             ->get();
@@ -1189,6 +1211,9 @@ class DistributionController extends Controller
 
     public function syncSettingsAll(Request $request): RedirectResponse
     {
+        if ($request->query('project_id') || $request->input('project_id')) {
+            abort(404);
+        }
         $channels = $this->syncableAgentChannelsQuery()
             ->orderBy('id')
             ->get();

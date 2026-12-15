@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\KnowledgeFacts\KnowledgeFactGenerationRequest;
 use App\Models\Admin;
 use App\Models\KnowledgeBase;
+use App\Support\GeoFlow\GeoProjectContext;
 use App\Models\KnowledgeFactGenerationRun;
 use App\Models\KnowledgeFactLibrary;
 use App\Services\GeoFlow\KnowledgeFacts\KnowledgeFactGenerationCoordinator;
@@ -67,12 +68,14 @@ class KnowledgeFactGenerationController extends Controller
 
     private function library(int $knowledgeBaseId): KnowledgeFactLibrary
     {
-        return KnowledgeBase::query()->findOrFail($knowledgeBaseId)->factLibrary()->firstOrCreate([]);
+        $project = GeoProjectContext::current(request());
+        return KnowledgeBase::query()->where('geo_project_id', $project->id)->findOrFail($knowledgeBaseId)->factLibrary()->firstOrCreate([]);
     }
 
     private function run(int $knowledgeBaseId, int $runId): KnowledgeFactGenerationRun
     {
-        return KnowledgeBase::query()->findOrFail($knowledgeBaseId)->factLibrary()->firstOrFail()->generationRuns()->whereKey($runId)->firstOrFail();
+        $project = GeoProjectContext::current(request());
+        return KnowledgeBase::query()->where('geo_project_id', $project->id)->findOrFail($knowledgeBaseId)->factLibrary()->firstOrFail()->generationRuns()->whereKey($runId)->firstOrFail();
     }
 
     private function admin(KnowledgeFactGenerationRequest $request): Admin

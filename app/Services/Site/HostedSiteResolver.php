@@ -12,8 +12,10 @@ final class HostedSiteResolver
 
     public function isPrimaryHost(string $hostname): bool
     {
-        return $this->rootDomainFor($hostname) === null
-            && in_array($hostname, config('geoflow.hosted_sites.primary_hosts', []), true);
+        return in_array($hostname, config('geoflow.hosted_sites.primary_hosts', []), true)
+            && (! $this->isSingleLabelHostedHostname($hostname)
+                || ! Schema::hasTable('hosted_site_profiles')
+                || ! HostedSiteProfile::query()->where('hostname', $hostname)->exists());
     }
 
     public function isSingleLabelHostedHostname(string $hostname): bool

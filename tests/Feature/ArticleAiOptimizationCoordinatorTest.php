@@ -51,9 +51,12 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class ArticleAiOptimizationCoordinatorTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     public function test_manual_start_creates_one_idempotent_preview_run_with_the_resolved_target(): void
@@ -2361,10 +2364,11 @@ class ArticleAiOptimizationCoordinatorTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->geoProjectFor($admin);
         $token = $admin->createToken('auto-optimization-recheck', ['articles:publish'])->plainTextToken;
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->withHeader('X-Idempotency-Key', 'auto-optimization-recheck-after-apply')
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck", [
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck?project_id={$this->geoProjectId()}", [
                 'config_version' => (int) $article->fresh()->ai_quality_policy_version,
             ])
             ->assertOk()
@@ -2377,9 +2381,10 @@ class ArticleAiOptimizationCoordinatorTest extends TestCase
         Queue::fake();
         [$article, $model] = $this->qualityArticle();
         $admin = Admin::query()->findOrFail((int) $model->owner_admin_id);
+        $this->geoProjectFor($admin);
         $readToken = $admin->createToken('optimization-read', ['articles:read'])->plainTextToken;
         $publishToken = $admin->createToken('optimization-publish', ['articles:publish'])->plainTextToken;
-        $endpoint = "/api/v1/articles/{$article->id}/ai-quality/optimization";
+        $endpoint = "/api/v1/articles/{$article->id}/ai-quality/optimization?project_id={$this->geoProjectId()}";
         $payload = ['strategy' => 'excellent_80', 'optimization_model_id' => $model->id];
 
         $this->withHeader('Authorization', 'Bearer '.$readToken)

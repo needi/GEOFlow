@@ -21,6 +21,8 @@
         <ini name="memory_limit" value="512M"/>
         <env name="ADMIN_BASE_PATH" value="geo_admin" force="true"/>
         <env name="APP_ENV" value="testing" force="true"/>
+        <env name="APP_URL" value="http://localhost" force="true"/>
+        <env name="SITE_URL" value="http://localhost" force="true"/>
         <env name="APP_KEY" value="base64:F8W2mzf4t4dfHiV8x1GOf0HA+aOg8Z8BQPjiRT0Dh1o=" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>

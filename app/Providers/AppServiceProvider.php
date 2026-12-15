@@ -24,6 +24,10 @@ use App\Services\Admin\DatabaseAiModelWriteLock;
 use App\Services\AiWorkspace\AiWorkspaceModelRuntime;
 use App\Services\AiWorkspace\TaskCreationFlow;
 use App\Services\GeoFlow\AiVisibilitySampler;
+use App\Services\GeoFlow\BrandDiagnosis\BrandDiagnosisModelClient;
+use App\Services\GeoFlow\BrandDiagnosis\BrandDiagnosisSearchClient;
+use App\Services\GeoFlow\BrandDiagnosis\TavilyBrandDiagnosisSearchClient;
+use App\Services\GeoFlow\BrandDiagnosis\LaravelBrandDiagnosisModelClient;
 use App\Services\GeoFlow\GeoVisibilitySampler;
 use App\Services\GeoFlow\AiVisibility\AiVisibilityTermCleaner;
 use App\Services\GeoFlow\AiVisibility\AiVisibilityTermCleanupClient;
@@ -51,6 +55,7 @@ use App\Services\Topics\TopicReadModel;
 use App\Services\Topics\TopicSiteSettings;
 use App\Services\Topics\TopicViewBuilder;
 use App\Support\AdminUiRegistry;
+use App\Support\GeoFlow\GeoProjectContext;
 use App\Support\Site\CurrentSite;
 use App\Support\Site\LinkPoolThemeValidationContext;
 use App\Support\Site\SiteThemePreviewContext;
@@ -72,6 +77,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\View;
+use LogicException;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -91,6 +97,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(HostResolver::class, SystemHostResolver::class);
         $this->app->bind(AiVisibilityTermCleaner::class, AiVisibilityTermCleanupClient::class);
         $this->app->bind(GeoVisibilitySampler::class, AiVisibilitySampler::class);
+        $this->app->bind(BrandDiagnosisModelClient::class, LaravelBrandDiagnosisModelClient::class);
+        $this->app->bind(BrandDiagnosisSearchClient::class, TavilyBrandDiagnosisSearchClient::class);
         $this->app->bind(ArticleAiQualityReviewer::class, LaravelArticleAiQualityReviewer::class);
         $this->app->bind(ArticleAiOptimizationRefiner::class, LaravelArticleAiOptimizationRefiner::class);
         $this->app->bind(AgentClient::class, UnixSocketAgentClient::class);
@@ -325,6 +333,12 @@ class AppServiceProvider extends ServiceProvider
 
         View::composer('admin.layouts.app', function ($view): void {
             $admin = auth('admin')->user();
+            if ($admin instanceof Admin) {
+                $projects = GeoProjectContext::projects(request());
+                $currentId = (int) (request()->query('project_id') ?: request()->session()->get('geo_project_id', 0));
+                $view->with('geoProjectOptions', $projects);
+                $view->with('geoProjectCurrentId', $projects->contains('id', $currentId) ? $currentId : 0);
+            }
             $view->with(
                 'adminWelcomeModalPayload',
                 $admin instanceof Admin ? app(AdminWelcomeModalService::class)->buildModalPayload($admin) : null

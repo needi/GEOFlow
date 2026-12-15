@@ -26,10 +26,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class AdminArticleAssistantTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
 
     private ?Admin $modelOwner = null;
 
@@ -91,6 +93,7 @@ class AdminArticleAssistantTest extends TestCase
         $this->actingAs($admin, 'admin')
             ->getJson(route('admin.articles.editor.titles', [
                 'library_id' => $library->id,
+                'task_id' => $this->geoTaskId(),
                 'search' => 'geo',
             ]))
             ->assertOk()
@@ -102,6 +105,7 @@ class AdminArticleAssistantTest extends TestCase
         $this->actingAs($admin, 'admin')
             ->getJson(route('admin.articles.editor.titles', [
                 'library_id' => $library->id,
+                'task_id' => $this->geoTaskId(),
                 'usage' => 'used',
             ]))
             ->assertOk()
@@ -118,6 +122,7 @@ class AdminArticleAssistantTest extends TestCase
         ]);
         $author = Author::query()->create(['name' => '编辑页作者']);
         $article = Article::query()->create([
+            'geo_project_id' => $this->geoProjectId(),
             'title' => '已有文章',
             'slug' => 'existing-assistant-article',
             'content' => '已有正文',
@@ -167,6 +172,7 @@ class AdminArticleAssistantTest extends TestCase
                 'source_title_id' => $title->id,
                 'is_ai_generated' => '1',
             ])
+            ->assertSessionHasNoErrors()
             ->assertRedirect();
 
         $article = Article::query()->where('title', $title->title)->firstOrFail();
@@ -217,6 +223,7 @@ class AdminArticleAssistantTest extends TestCase
         $category = Category::query()->create(['name' => '更新清理', 'slug' => 'assistant-update-clean']);
         $author = Author::query()->create(['name' => '更新清理作者']);
         $article = Article::query()->create([
+            'geo_project_id' => $this->geoProjectId(),
             'title' => 'AI 文章更新清理',
             'slug' => 'ai-article-update-clean',
             'content' => '旧正文',
@@ -258,6 +265,7 @@ class AdminArticleAssistantTest extends TestCase
 
         $response = $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => 'GEO 内容工程',
                 'keyword' => 'GEO',
                 'knowledge_base_id' => $knowledgeBase->id,
@@ -318,6 +326,7 @@ class AdminArticleAssistantTest extends TestCase
         $prompt = $this->createPrompt();
         $knowledgeBase = $this->createKnowledgeBase();
         $payload = [
+            'task_id' => $this->geoTaskId(),
             'title' => '自动模型选择',
             'knowledge_base_id' => $knowledgeBase->id,
             'prompt_id' => $prompt->id,
@@ -383,6 +392,7 @@ class AdminArticleAssistantTest extends TestCase
         $knowledgeBase = $this->createKnowledgeBase();
 
         $response = $this->actingAs($admin, 'admin')->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
             'title' => '额度竞态测试',
             'knowledge_base_id' => $knowledgeBase->id,
             'prompt_id' => $prompt->id,
@@ -407,6 +417,7 @@ class AdminArticleAssistantTest extends TestCase
         $prompt = $this->createPrompt();
         $knowledgeBase = $this->createKnowledgeBase();
         $payload = [
+            'task_id' => $this->geoTaskId(),
             'title' => '隔离模型测试',
             'knowledge_base_id' => $knowledgeBase->id,
             'prompt_id' => $prompt->id,
@@ -446,6 +457,7 @@ class AdminArticleAssistantTest extends TestCase
 
         $response = $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => '流式撤权',
                 'knowledge_base_id' => $knowledgeBase->id,
                 'prompt_id' => $prompt->id,
@@ -475,6 +487,7 @@ class AdminArticleAssistantTest extends TestCase
         $knowledgeBase = $this->createKnowledgeBase();
         $response = $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => '流式中途撤权',
                 'knowledge_base_id' => $knowledgeBase->id,
                 'prompt_id' => $prompt->id,
@@ -528,6 +541,7 @@ class AdminArticleAssistantTest extends TestCase
 
         $response = $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => '锁测试',
                 'knowledge_base_id' => $knowledgeBase->id,
                 'prompt_id' => $prompt->id,
@@ -556,6 +570,7 @@ class AdminArticleAssistantTest extends TestCase
         $knowledgeBase = $this->createKnowledgeBase();
         $response = $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => '最终落库前撤权',
                 'knowledge_base_id' => $knowledgeBase->id,
                 'prompt_id' => $prompt->id,
@@ -601,6 +616,7 @@ class AdminArticleAssistantTest extends TestCase
 
         $response = $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => '异常锁释放',
                 'knowledge_base_id' => $knowledgeBase->id,
                 'prompt_id' => $prompt->id,
@@ -664,6 +680,7 @@ class AdminArticleAssistantTest extends TestCase
         $this->modelOwner = $provider;
         $shared = $this->createModel(['name' => '额度后备共享模型', 'model_id' => 'quota-shared-chat']);
         $payload = [
+            'task_id' => $this->geoTaskId(),
             'title' => '额度测试文章',
             'knowledge_base_id' => $knowledgeBase->id,
             'prompt_id' => $prompt->id,
@@ -698,6 +715,7 @@ class AdminArticleAssistantTest extends TestCase
 
         $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => '模型配置错误测试',
                 'knowledge_base_id' => $knowledgeBase->id,
                 'prompt_id' => $prompt->id,
@@ -742,6 +760,7 @@ class AdminArticleAssistantTest extends TestCase
 
         $response = $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => '空流测试文章',
                 'knowledge_base_id' => $knowledgeBase->id,
                 'prompt_id' => $prompt->id,
@@ -781,6 +800,7 @@ class AdminArticleAssistantTest extends TestCase
         Http::fake(['https://api.minimaxi.com/v1/chat/completions' => Http::response($sse, 200, ['Content-Type' => 'text/event-stream'])]);
 
         $response = $this->actingAs($admin, 'admin')->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
             'title' => '示例产品 榜单',
             'knowledge_base_id' => $knowledgeBase->id,
             'prompt_id' => $prompt->id,
@@ -830,6 +850,7 @@ class AdminArticleAssistantTest extends TestCase
 
         $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => '测试文章',
                 'knowledge_base_id' => $knowledgeBase->id,
                 'prompt_id' => $prompt->id,
@@ -847,6 +868,7 @@ class AdminArticleAssistantTest extends TestCase
 
         $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => '测试文章',
                 'prompt_id' => $prompt->id,
                 'ai_model_id' => $model->id,
@@ -861,6 +883,7 @@ class AdminArticleAssistantTest extends TestCase
 
         $admin = $this->createAdmin('assistant_empty_knowledge');
         $knowledgeBase = KnowledgeBase::query()->create([
+            'geo_project_id' => $this->geoProjectId(),
             'name' => '空知识库',
             'content' => '',
             'usage_count' => 0,
@@ -870,6 +893,7 @@ class AdminArticleAssistantTest extends TestCase
 
         $this->actingAs($admin, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
+                'task_id' => $this->geoTaskId(),
                 'title' => '测试文章',
                 'knowledge_base_id' => $knowledgeBase->id,
                 'prompt_id' => $prompt->id,
@@ -913,6 +937,8 @@ class AdminArticleAssistantTest extends TestCase
     private function createKnowledgeBase(string $content = 'GEOFlow 知识库提供经过审核的产品资料。'): KnowledgeBase
     {
         $knowledgeBase = KnowledgeBase::query()->create([
+            'geo_project_id' => $this->geoProjectId(),
+            'geo_project_id' => $this->geoProjectId(),
             'name' => 'GEO 产品知识库',
             'content' => $content,
             'usage_count' => 0,

@@ -31,11 +31,13 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Mockery;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 class KnowledgeFactLibraryTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
 
     public function test_fact_workbench_is_paginated_and_scoped_to_parent_knowledge_base(): void
     {

@@ -134,6 +134,8 @@ final class HostedSitePublisher implements DistributionPublisherInterface
                     || ! $request
                     || (int) $request->task_id !== (int) $task->id
                     || (int) $request->hosted_site_profile_id !== (int) $profile->id
+                    || $profile->geo_project_id !== $task->geo_project_id
+                    || $article->geo_project_id !== $task->geo_project_id
                     || (string) $task->publish_scope !== 'distribution_only'
                     || $hostedChannelIds !== [(int) $channel->id]
                     || ! in_array((string) $article->status, ['private', 'published'], true)

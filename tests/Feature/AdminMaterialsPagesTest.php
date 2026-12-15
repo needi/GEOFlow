@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 /**
@@ -43,6 +44,7 @@ use Tests\TestCase;
 class AdminMaterialsPagesTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
 
     protected function setUp(): void
     {

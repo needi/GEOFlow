@@ -23,12 +23,20 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\ChecksUrlChanges;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 class UrlChangeTrashedArticleRefreshTest extends TestCase
 {
     use ChecksUrlChanges;
     use RefreshDatabase;
+    use WithGeoProjectContext;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpWithGeoProjectContext();
+    }
 
     #[DataProvider('urlChanges')]
     public function test_completed_change_refreshes_synced_urls_before_trashed_articles_are_restored(string $operation, string $value, string $expectedPath): void

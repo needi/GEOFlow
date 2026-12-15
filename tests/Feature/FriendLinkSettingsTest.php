@@ -255,20 +255,22 @@ class FriendLinkSettingsTest extends TestCase
 
     public function test_audit_records_success_validation_failure_and_conflict_without_raw_urls(): void
     {
-        Schema::create('admin_activity_logs', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('admin_id')->nullable();
-            $table->string('admin_username', 50);
-            $table->string('admin_role', 20)->default('admin');
-            $table->string('action', 120);
-            $table->string('request_method', 10)->default('POST');
-            $table->string('page')->default('');
-            $table->string('target_type', 50)->default('');
-            $table->unsignedBigInteger('target_id')->nullable();
-            $table->string('ip_address', 64)->default('');
-            $table->text('details')->default('');
-            $table->timestamp('created_at')->nullable();
-        });
+        if (! Schema::hasTable('admin_activity_logs')) {
+            Schema::create('admin_activity_logs', function (Blueprint $table): void {
+                $table->id();
+                $table->foreignId('admin_id')->nullable();
+                $table->string('admin_username', 50);
+                $table->string('admin_role', 20)->default('admin');
+                $table->string('action', 120);
+                $table->string('request_method', 10)->default('POST');
+                $table->string('page')->default('');
+                $table->string('target_type', 50)->default('');
+                $table->unsignedBigInteger('target_id')->nullable();
+                $table->string('ip_address', 64)->default('');
+                $table->text('details')->default('');
+                $table->timestamp('created_at')->nullable();
+            });
+        }
 
         $this->login();
         $oldRevision = app(FriendLinkSettings::class)->snapshot()['revision'];

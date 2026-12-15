@@ -9,6 +9,8 @@ use App\Models\ArticleDistribution;
 use App\Models\Author;
 use App\Models\Category;
 use App\Models\DistributionChannel;
+use App\Models\GeoProject;
+use App\Models\HostedSiteProfile;
 use App\Models\DistributionChannelSecret;
 use App\Models\Task;
 use App\Models\Title;
@@ -861,6 +863,22 @@ class WordPressDistributionIdempotencyTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $project = GeoProject::query()->create([
+            'name' => 'WordPress 幂等项目', 'slug' => 'wordpress-idempotency-project',
+            'brand_name' => 'WordPress 幂等项目', 'status' => 'active', 'owner_admin_id' => $admin->id,
+        ]);
+        $hostedChannel = DistributionChannel::query()->create([
+            'name' => 'WordPress 项目站点', 'domain' => 'wordpress-project.example.test',
+            'endpoint_url' => 'https://wordpress-project.example.test',
+            'channel_type' => DistributionChannel::TYPE_HOSTED_SITE,
+            'status' => DistributionChannel::STATUS_PAUSED,
+        ]);
+        HostedSiteProfile::query()->create([
+            'distribution_channel_id' => $hostedChannel->id, 'geo_project_id' => $project->id,
+            'hostname' => 'wordpress-project.example.test', 'root_domain' => 'example.test',
+        ]);
+        $article->forceFill(['geo_project_id' => $project->id])->save();
+        $this->withSession(['geo_project_id' => $project->id]);
         $this->travel(2)->seconds();
 
         $this->actingAs($admin, 'admin')

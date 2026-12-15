@@ -11,6 +11,8 @@ use App\Models\Category;
 use App\Models\DistributionChannel;
 use App\Models\Keyword;
 use App\Models\KeywordLibrary;
+use App\Models\GeoProject;
+use App\Models\HostedSiteProfile;
 use App\Models\KnowledgeBase;
 use App\Models\Prompt;
 use App\Models\Task;
@@ -44,6 +46,27 @@ class ApiV1ContractTest extends TestCase
 {
     use RefreshDatabase;
 
+    private GeoProject $apiProject;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $admin = $this->createActiveAdmin('api_contract_project_owner', 'p');
+        $this->apiProject = GeoProject::query()->create([
+            'name' => 'API Contract Project', 'slug' => 'api-contract-project', 'brand_name' => 'Contract',
+            'target_locales' => ['zh-CN'], 'target_domains' => [], 'status' => 'active', 'owner_admin_id' => $admin->id,
+        ]);
+        $channel = DistributionChannel::query()->create([
+            'name' => 'api-contract.test', 'domain' => 'api-contract.test', 'endpoint_url' => 'https://api-contract.test',
+            'channel_type' => DistributionChannel::TYPE_HOSTED_SITE, 'front_mode' => 'rewrite',
+            'site_settings' => [], 'channel_config' => [], 'status' => 'paused',
+        ]);
+        HostedSiteProfile::query()->create([
+            'distribution_channel_id' => $channel->id, 'geo_project_id' => $this->apiProject->id,
+            'hostname' => 'api-contract.test', 'root_domain' => 'api-contract.test',
+        ]);
+    }
+
     private function createActiveAdmin(string $username = 'api_test_admin', string $password = 'secret-123'): Admin
     {
         return Admin::query()->create([
@@ -62,6 +85,7 @@ class ApiV1ContractTest extends TestCase
      */
     private function createBearerToken(Admin $admin, array $scopes): array
     {
+        $this->apiProject->update(['owner_admin_id' => $admin->id]);
         $plain = $admin->createToken('contract-test', $scopes)->plainTextToken;
 
         return ['plain' => $plain];
@@ -70,6 +94,7 @@ class ApiV1ContractTest extends TestCase
     public function test_article_quality_status_uses_read_scope_and_a_lightweight_contract(): void
     {
         $admin = $this->createActiveAdmin('quality_status_api_admin', 'p');
+        $this->apiProject->update(['owner_admin_id' => $admin->id]);
         $category = Category::query()->create(['name' => 'Quality API category', 'slug' => 'quality-api-category']);
         $author = Author::query()->create(['name' => 'Quality API author']);
         $article = Article::query()->create([
@@ -78,18 +103,19 @@ class ApiV1ContractTest extends TestCase
             'content' => 'Safe content.',
             'category_id' => $category->id,
             'author_id' => $author->id,
+            'geo_project_id' => $this->apiProject->id,
             'status' => 'draft',
             'review_status' => 'pending',
         ]);
 
         $writeOnly = $this->createBearerToken($admin, ['articles:write']);
         $this->withHeader('Authorization', 'Bearer '.$writeOnly['plain'])
-            ->getJson("/api/v1/articles/{$article->id}/ai-quality/status")
+            ->getJson('/api/v1/articles/'.$article->id.'/ai-quality/status?project_id='.$this->apiProject->id)
             ->assertForbidden();
 
         $read = $this->createBearerToken($admin, ['articles:read']);
         $this->withHeader('Authorization', 'Bearer '.$read['plain'])
-            ->getJson("/api/v1/articles/{$article->id}/ai-quality/status")
+            ->getJson('/api/v1/articles/'.$article->id.'/ai-quality/status?project_id='.$this->apiProject->id)
             ->assertOk()
             ->assertJsonPath('data.status', 'not_started')
             ->assertJsonPath('data.phase', 'not_started')
@@ -97,6 +123,52 @@ class ApiV1ContractTest extends TestCase
             ->assertJsonMissingPath('data.article');
     }
 
+
+    public function test_api_v1_rejects_cross_project_article_and_task_ids(): void
+    {
+        $admin = $this->createActiveAdmin('api_project_scope_admin', 'p');
+        $projectA = GeoProject::query()->create([
+            'name' => 'API Project A', 'slug' => 'api-project-a', 'brand_name' => 'A',
+            'target_locales' => ['zh-CN'], 'target_domains' => [], 'status' => 'active', 'owner_admin_id' => $admin->id,
+        ]);
+        $projectB = GeoProject::query()->create([
+            'name' => 'API Project B', 'slug' => 'api-project-b', 'brand_name' => 'B',
+            'target_locales' => ['zh-CN'], 'target_domains' => [], 'status' => 'active', 'owner_admin_id' => $admin->id,
+        ]);
+        foreach ([[$projectA, 'api-project-a.test'], [$projectB, 'api-project-b.test']] as [$project, $host]) {
+            $channel = DistributionChannel::query()->create([
+                'name' => $host, 'domain' => $host, 'endpoint_url' => 'https://'.$host,
+                'channel_type' => DistributionChannel::TYPE_HOSTED_SITE, 'front_mode' => 'rewrite',
+                'site_settings' => [], 'channel_config' => [], 'status' => 'paused',
+            ]);
+            HostedSiteProfile::query()->create([
+                'distribution_channel_id' => $channel->id, 'geo_project_id' => $project->id,
+                'hostname' => $host, 'root_domain' => $host,
+            ]);
+        }
+        $category = Category::query()->create(['name' => 'API scoped category', 'slug' => 'api-scoped-category']);
+        $author = Author::query()->create(['name' => 'API scoped author']);
+        $articleA = Article::query()->create([
+            'title' => 'Project A API article', 'slug' => 'project-a-api-article', 'content' => 'A',
+            'category_id' => $category->id, 'author_id' => $author->id, 'geo_project_id' => $projectA->id,
+        ]);
+        $taskA = Task::query()->create([
+            'name' => 'Project A API task', 'geo_project_id' => $projectA->id, 'content_type' => 'article',
+            'status' => 'active', 'article_limit' => 1, 'target_site_key' => 'api-project-a.test',
+        ]);
+        $token = $this->createBearerToken($admin, ['articles:read', 'tasks:read']);
+        $this->apiProject->update(['owner_admin_id' => $admin->id]);
+        $this->withHeader('Authorization', 'Bearer '.$token['plain'])
+            ->getJson('/api/v1/articles?project_id='.$projectB->id)
+            ->assertOk()
+            ->assertJsonMissing(['title' => 'Project A API article']);
+        $this->withHeader('Authorization', 'Bearer '.$token['plain'])
+            ->getJson('/api/v1/articles/'.$articleA->id.'?project_id='.$projectB->id)
+            ->assertNotFound();
+        $this->withHeader('Authorization', 'Bearer '.$token['plain'])
+            ->getJson('/api/v1/tasks/'.$taskA->id.'?project_id='.$projectB->id)
+            ->assertNotFound();
+    }
     public function test_catalog_requires_bearer_token(): void
     {
         $this->getJson('/api/v1/catalog')
@@ -474,11 +546,12 @@ class ApiV1ContractTest extends TestCase
         $bearer = $this->createBearerToken($admin, ['tasks:read', 'tasks:write']);
         $task = Task::query()->create([
             'name' => 'API delete task',
+            'geo_project_id' => $this->apiProject->id,
             'status' => 'paused',
         ]);
 
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->deleteJson("/api/v1/tasks/{$task->id}")
+            ->deleteJson("/api/v1/tasks/{$task->id}?project_id=".$this->apiProject->id)
             ->assertOk()
             ->assertJsonPath('data.deleted', true)
             ->assertJsonPath('data.id', $task->id);
@@ -487,7 +560,7 @@ class ApiV1ContractTest extends TestCase
         $this->assertNotNull(Task::onlyTrashed()->find($task->id));
 
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->getJson("/api/v1/tasks/{$task->id}")
+            ->getJson("/api/v1/tasks/{$task->id}?project_id=".$this->apiProject->id)
             ->assertNotFound();
     }
 
@@ -504,29 +577,30 @@ class ApiV1ContractTest extends TestCase
         ]);
         $task = Task::query()->create([
             'name' => 'Protected hosted API task',
+            'geo_project_id' => $this->apiProject->id,
             'status' => 'paused',
             'publish_scope' => 'distribution_only',
         ]);
         $task->distributionChannels()->attach($channel->id);
 
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->patchJson("/api/v1/tasks/{$task->id}", ['name' => 'Unauthorized update', 'config_version' => 1])
+            ->patchJson("/api/v1/tasks/{$task->id}?project_id=".$this->apiProject->id, ['name' => 'Unauthorized update', 'config_version' => 1])
             ->assertForbidden()
             ->assertJsonPath('error.code', 'forbidden');
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->postJson("/api/v1/tasks/{$task->id}/start")
+            ->postJson("/api/v1/tasks/{$task->id}/start?project_id=".$this->apiProject->id)
             ->assertForbidden()
             ->assertJsonPath('error.code', 'forbidden');
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->postJson("/api/v1/tasks/{$task->id}/stop")
+            ->postJson("/api/v1/tasks/{$task->id}/stop?project_id=".$this->apiProject->id)
             ->assertForbidden()
             ->assertJsonPath('error.code', 'forbidden');
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->postJson("/api/v1/tasks/{$task->id}/enqueue")
+            ->postJson("/api/v1/tasks/{$task->id}/enqueue?project_id=".$this->apiProject->id)
             ->assertForbidden()
             ->assertJsonPath('error.code', 'forbidden');
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->deleteJson("/api/v1/tasks/{$task->id}")
+            ->deleteJson("/api/v1/tasks/{$task->id}?project_id=".$this->apiProject->id)
             ->assertForbidden()
             ->assertJsonPath('error.code', 'forbidden');
 
@@ -543,12 +617,13 @@ class ApiV1ContractTest extends TestCase
         $bearer = $this->createBearerToken($admin, ['tasks:write']);
         $updatedTask = Task::query()->create([
             'name' => 'Auto publishing task to update',
+            'geo_project_id' => $this->apiProject->id,
             'status' => 'paused',
             'need_review' => false,
         ]);
 
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->patchJson("/api/v1/tasks/{$updatedTask->id}", [
+            ->patchJson("/api/v1/tasks/{$updatedTask->id}?project_id=".$this->apiProject->id, [
                 'name' => 'Review-bound task',
                 'config_version' => 1,
             ])
@@ -557,12 +632,13 @@ class ApiV1ContractTest extends TestCase
 
         $autoTask = Task::query()->create([
             'name' => 'Auto publishing task to enqueue',
+            'geo_project_id' => $this->apiProject->id,
             'status' => 'active',
             'schedule_enabled' => 1,
             'need_review' => false,
         ]);
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->postJson("/api/v1/tasks/{$autoTask->id}/enqueue")
+            ->postJson("/api/v1/tasks/{$autoTask->id}/enqueue?project_id=".$this->apiProject->id)
             ->assertForbidden()
             ->assertJsonPath('error.code', 'forbidden')
             ->assertJsonPath('error.details.required_scope', 'articles:publish');
@@ -574,6 +650,7 @@ class ApiV1ContractTest extends TestCase
         $bearer = $this->createBearerToken($admin, ['tasks:write']);
         $task = Task::query()->create([
             'name' => 'CAS protected task',
+            'geo_project_id' => $this->apiProject->id,
             'status' => 'paused',
             'need_review' => true,
             'ai_quality_config_version' => 4,
@@ -581,7 +658,7 @@ class ApiV1ContractTest extends TestCase
         ]);
 
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->patchJson("/api/v1/tasks/{$task->id}", [
+            ->patchJson("/api/v1/tasks/{$task->id}?project_id=".$this->apiProject->id, [
                 'ai_quality_timeout_sampling_enabled' => true,
             ])
             ->assertStatus(409)
@@ -598,6 +675,7 @@ class ApiV1ContractTest extends TestCase
         $bearer = $this->createBearerToken($admin, ['tasks:read', 'jobs:read']);
         $task = Task::query()->create([
             'name' => 'Safe job DTO task',
+            'geo_project_id' => $this->apiProject->id,
             'status' => 'active',
             'schedule_enabled' => 1,
         ]);
@@ -696,7 +774,7 @@ class ApiV1ContractTest extends TestCase
         ])->save();
 
         $listResponse = $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->getJson("/api/v1/tasks/{$task->id}/jobs")
+            ->getJson("/api/v1/tasks/{$task->id}/jobs?project_id=".$this->apiProject->id)
             ->assertOk();
         $listItem = $listResponse->json('data.items.0');
         $this->assertIsArray($listItem);
@@ -713,7 +791,7 @@ class ApiV1ContractTest extends TestCase
         }
 
         $detailResponse = $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->getJson("/api/v1/jobs/{$run->id}")
+            ->getJson("/api/v1/jobs/{$run->id}?project_id=".$this->apiProject->id)
             ->assertOk();
         $detail = $detailResponse->json('data');
         $this->assertIsArray($detail);
@@ -807,7 +885,7 @@ class ApiV1ContractTest extends TestCase
             'error_message' => 'historical_private_model_name',
         ])->save();
         $unsafeHistoricalCode = $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->getJson('/api/v1/jobs/'.(int) $run->id)
+            ->getJson('/api/v1/jobs/'.(int) $run->id.'?project_id='.$this->apiProject->id)
             ->assertOk()
             ->assertJsonPath('data.error_code', 'task_execution_failed')
             ->assertJsonPath('data.error_message', '任务执行未完成');
@@ -823,25 +901,25 @@ class ApiV1ContractTest extends TestCase
         $admin->forceFill(['role' => 'auditor'])->save();
 
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->getJson('/api/v1/jobs/'.(int) $run->id)
+            ->getJson('/api/v1/jobs/'.(int) $run->id.'?project_id='.$this->apiProject->id)
             ->assertForbidden()
             ->assertJsonPath('error.code', 'ai_execution_admin_inactive');
 
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->getJson('/api/v1/tasks/'.(int) $task->id.'/jobs')
+            ->getJson('/api/v1/tasks/'.(int) $task->id.'/jobs?project_id='.$this->apiProject->id)
             ->assertForbidden()
             ->assertJsonPath('error.code', 'ai_execution_admin_inactive');
 
         $admin->forceFill(['role' => 'admin', 'status' => 'inactive'])->save();
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->getJson('/api/v1/jobs/'.(int) $run->id)
+            ->getJson('/api/v1/jobs/'.(int) $run->id.'?project_id='.$this->apiProject->id)
             ->assertUnauthorized()
             ->assertJsonPath('error.code', 'unauthorized');
 
         $admin->forceFill(['status' => 'active'])->save();
         $admin->delete();
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->getJson('/api/v1/jobs/'.(int) $run->id)
+            ->getJson('/api/v1/jobs/'.(int) $run->id.'?project_id='.$this->apiProject->id)
             ->assertUnauthorized()
             ->assertJsonPath('error.code', 'unauthorized');
     }
@@ -872,6 +950,7 @@ class ApiV1ContractTest extends TestCase
         ]);
         $task = Task::query()->create([
             'name' => 'Super admin hosted API task',
+            'geo_project_id' => $this->apiProject->id,
             'status' => 'paused',
             'schedule_enabled' => 1,
             'publish_scope' => 'distribution_only',
@@ -883,15 +962,15 @@ class ApiV1ContractTest extends TestCase
         $task->distributionChannels()->attach($channel->id);
 
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->patchJson("/api/v1/tasks/{$task->id}", ['name' => 'Updated hosted API task', 'config_version' => 1])
+            ->patchJson("/api/v1/tasks/{$task->id}?project_id=".$this->apiProject->id, ['name' => 'Updated hosted API task', 'config_version' => 1])
             ->assertOk()
             ->assertJsonPath('data.name', 'Updated hosted API task');
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->postJson("/api/v1/tasks/{$task->id}/start", ['enqueue_now' => false])
+            ->postJson("/api/v1/tasks/{$task->id}/start?project_id=".$this->apiProject->id, ['enqueue_now' => false])
             ->assertOk()
             ->assertJsonPath('data.status', 'active');
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->postJson("/api/v1/tasks/{$task->id}/enqueue", [
+            ->postJson("/api/v1/tasks/{$task->id}/enqueue?project_id=".$this->apiProject->id, [
                 'job_type' => 'generate_article',
                 'api_key' => 'api-request-secret',
                 'base_url' => 'https://provider.example.test?token=url-secret',
@@ -907,11 +986,11 @@ class ApiV1ContractTest extends TestCase
             $this->assertStringNotContainsString($secret, $serializedMeta);
         }
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->postJson("/api/v1/tasks/{$task->id}/stop")
+            ->postJson("/api/v1/tasks/{$task->id}/stop?project_id=".$this->apiProject->id)
             ->assertOk()
             ->assertJsonPath('data.status', 'paused');
         $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->deleteJson("/api/v1/tasks/{$task->id}")
+            ->deleteJson("/api/v1/tasks/{$task->id}?project_id=".$this->apiProject->id)
             ->assertOk()
             ->assertJsonPath('data.deleted', true);
 
@@ -979,7 +1058,7 @@ class ApiV1ContractTest extends TestCase
         ]);
 
         $response = $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->postJson('/api/v1/tasks', [
+            ->postJson('/api/v1/tasks?project_id='.$this->apiProject->id, [
                 'name' => 'API create task with optional fields omitted',
                 'title_library_id' => $titleLibrary->id,
                 'prompt_id' => $prompt->id,
@@ -1032,7 +1111,7 @@ class ApiV1ContractTest extends TestCase
         ]);
 
         $response = $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->postJson('/api/v1/tasks', [
+            ->postJson('/api/v1/tasks?project_id='.$this->apiProject->id, [
                 'name' => 'Timeout sampling API task',
                 'title_library_id' => $titleLibrary->id,
                 'prompt_id' => $prompt->id,
@@ -1076,6 +1155,7 @@ class ApiV1ContractTest extends TestCase
         ]);
         $legacyKnowledgeBase = KnowledgeBase::query()->create([
             'name' => 'Legacy Knowledge',
+            'geo_project_id' => $this->apiProject->id,
             'description' => '',
             'content' => 'Legacy content',
             'file_type' => 'markdown',
@@ -1084,6 +1164,7 @@ class ApiV1ContractTest extends TestCase
         ]);
         $firstKnowledgeBase = KnowledgeBase::query()->create([
             'name' => 'Primary Knowledge',
+            'geo_project_id' => $this->apiProject->id,
             'description' => '',
             'content' => 'Primary content',
             'file_type' => 'markdown',
@@ -1092,6 +1173,7 @@ class ApiV1ContractTest extends TestCase
         ]);
         $secondKnowledgeBase = KnowledgeBase::query()->create([
             'name' => 'Secondary Knowledge',
+            'geo_project_id' => $this->apiProject->id,
             'description' => '',
             'content' => 'Secondary content',
             'file_type' => 'markdown',
@@ -1100,7 +1182,7 @@ class ApiV1ContractTest extends TestCase
         ]);
 
         $response = $this->withHeader('Authorization', 'Bearer '.$bearer['plain'])
-            ->postJson('/api/v1/tasks', [
+            ->postJson('/api/v1/tasks?project_id='.$this->apiProject->id, [
                 'name' => 'API create task with multiple knowledge bases',
                 'title_library_id' => $titleLibrary->id,
                 'prompt_id' => $prompt->id,

@@ -33,6 +33,10 @@ final class GeoApiScopePolicy
             return false;
         }
 
+        if ($scope === self::SCOPE_DRAFTS_WRITE) {
+            return $admin->status === 'active' && $admin->isSuperAdmin();
+        }
+
         return $admin->status === 'active'
             && in_array(strtolower(trim((string) $admin->role)), ['admin', 'super_admin', 'superadmin'], true);
     }

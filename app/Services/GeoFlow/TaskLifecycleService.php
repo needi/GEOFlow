@@ -24,6 +24,7 @@ use App\Services\GeoFlow\Distribution\PlatformWeb\PlatformWebDistributionBridge;
 use App\Services\HostedSites\HostedSiteAllocationRequestService;
 use App\Services\Topics\TopicTaskService;
 use App\Support\GeoFlow\AiQualityRetrievalMode;
+use App\Support\GeoFlow\GeoProjectContext;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -66,7 +67,10 @@ class TaskLifecycleService
     /** @return array{items:list<array<string,mixed>>,pagination:array{page:int,per_page:int,total:int,total_pages:int}} */
     public function listTasksForApi(int $page, int $perPage, array $filters, Admin $viewer): array
     {
-        return $this->listTasks($page, $perPage, $filters, $viewer);
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        $result = $this->listTasks($page, $perPage, $filters, $viewer, $projectId);
+        request()->attributes->set('geo_project_id', $projectId);
+        return $result;
     }
 
     /** @param array<string,mixed> $data @return array<string,mixed> */
@@ -76,7 +80,18 @@ class TaskLifecycleService
         int $apiTokenId,
         Admin $viewer,
     ): array {
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        $data['geo_project_id'] = $projectId;
+        request()->attributes->set('geo_project_id', $projectId);
+        foreach (($data['knowledge_base_ids'] ?? []) as $knowledgeBaseId) {
+            abort_unless(KnowledgeBase::query()->whereKey($knowledgeBaseId)->where('geo_project_id', $projectId)->exists(), 404);
+        }
+        if (! empty($data['knowledge_base_id'])) {
+            abort_unless(KnowledgeBase::query()->whereKey($data['knowledge_base_id'])->where('geo_project_id', $projectId)->exists(), 404);
+        }
         $defaultedReview = ($data['content_type'] ?? 'article') === 'article' && ! array_key_exists('need_review', $data);
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        request()->attributes->set('geo_project_id', $projectId);
         $task = $this->createTask($data, $auditAdminId, $apiTokenId, $viewer);
         $task['compatibility'] = [
             'need_review_defaulted' => $defaultedReview,
@@ -87,10 +102,18 @@ class TaskLifecycleService
         return $task;
     }
 
-    /** @return array<string,mixed> */
+    private function getTaskInProject(int $taskId, Admin $viewer, int $projectId): array
+    {
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        Task::query()->where('geo_project_id', $projectId)->findOrFail($taskId);
+        request()->attributes->set('geo_project_id', $projectId);
+        return $this->getTask($taskId, $viewer);
+    }
+
     public function getTaskForApi(int $taskId, Admin $viewer): array
     {
-        return $this->getTask($taskId, $viewer);
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        return $this->getTaskInProject($taskId, $viewer, $projectId);
     }
 
     /** @param array<string,mixed> $data @return array<string,mixed> */
@@ -102,6 +125,16 @@ class TaskLifecycleService
         int $apiTokenId,
         Admin $viewer,
     ): array {
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        $currentTask = Task::query()->where('geo_project_id', $projectId)->findOrFail($taskId);
+        foreach (($data['knowledge_base_ids'] ?? []) as $knowledgeBaseId) {
+            abort_unless(KnowledgeBase::query()->whereKey($knowledgeBaseId)->where('geo_project_id', $projectId)->exists(), 404);
+        }
+        if (! empty($data['knowledge_base_id'])) {
+            abort_unless(KnowledgeBase::query()->whereKey($data['knowledge_base_id'])->where('geo_project_id', $projectId)->exists(), 404);
+        }
+        $data['geo_project_id'] = $projectId;
+        request()->attributes->set('geo_project_id', $projectId);
         return $this->updateTask(
             $taskId,
             $data,
@@ -119,12 +152,18 @@ class TaskLifecycleService
         bool $canManageHostedTask,
         Admin $viewer,
     ): array {
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        $this->getTaskInProject($taskId, $viewer, $projectId);
+        request()->attributes->set('geo_project_id', $projectId);
         return $this->startTask($taskId, $enqueueNow, $canManageHostedTask, $viewer, $viewer);
     }
 
     /** @return array<string,mixed> */
     public function stopTaskForApi(int $taskId, bool $canManageHostedTask, Admin $viewer): array
     {
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        $this->getTaskInProject($taskId, $viewer, $projectId);
+        request()->attributes->set('geo_project_id', $projectId);
         return $this->stopTask($taskId, $canManageHostedTask, $viewer);
     }
 
@@ -136,19 +175,44 @@ class TaskLifecycleService
         bool $canManageHostedTask,
         Admin $viewer,
     ): array {
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        $this->getTaskInProject($taskId, $viewer, $projectId);
+        request()->attributes->set('geo_project_id', $projectId);
         return $this->enqueueTask($taskId, $jobType, $payload, $canManageHostedTask, $viewer);
     }
 
     /** @return array{items:list<array<string,mixed>>} */
     public function listTaskJobsForApi(int $taskId, ?string $status, int $limit, Admin $viewer): array
     {
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        $this->getTaskInProject($taskId, $viewer, $projectId);
+        request()->attributes->set('geo_project_id', $projectId);
         return $this->listTaskJobs($taskId, $status, $limit, $viewer);
     }
 
     /** @return array<string,mixed> */
     public function getJobForApi(int $jobId, Admin $viewer): array
     {
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        return $this->getJobInProject($jobId, $viewer, $projectId);
+    }
+
+    private function getJobInProject(int $jobId, Admin $viewer, int $projectId): array
+    {
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        TaskRun::query()
+            ->whereKey($jobId)
+            ->whereHas('task', fn ($query) => $query->where('geo_project_id', $projectId))
+            ->firstOrFail();
         return $this->getJob($jobId, $viewer);
+    }
+
+    public function deleteTaskForApi(int $taskId, bool $canManageHostedTask, int $auditAdminId, int $apiTokenId, Admin $viewer): array
+    {
+        $projectId = GeoProjectContext::apiProjectId(request(), $viewer);
+        $this->getTaskInProject($taskId, $viewer, $projectId);
+        request()->attributes->set('geo_project_id', $projectId);
+        return $this->deleteTask($taskId, $canManageHostedTask, $auditAdminId, $apiTokenId);
     }
 
     /**
@@ -167,8 +231,9 @@ class TaskLifecycleService
         int $perPage = 20,
         array $filters = [],
         ?Admin $modelViewer = null,
+        ?int $projectId = null,
     ): array {
-        $result = $this->taskMonitoringQueryService->listTasksPaginated($page, $perPage, $filters, $modelViewer);
+        $result = $this->taskMonitoringQueryService->listTasksPaginated($page, $perPage, $filters, $modelViewer, $projectId);
         $result['items'] = array_map(fn (array $task): array => [
             ...$task,
             'effective_configuration' => $this->taskConfigurationCapabilities($task),
@@ -204,6 +269,9 @@ class TaskLifecycleService
             return $this->getTask((int) $task->id, $responseViewer);
         }
         $normalized = $this->normalizeTaskInput($data, false, $accessAdmin);
+        if (array_key_exists('geo_project_id', $data)) {
+            $normalized['geo_project_id'] = (int) $data['geo_project_id'];
+        }
         if (! empty($normalized['ai_quality_enabled'])) {
             $readiness = $this->aiQualityRetrievalReadinessService->inspect($normalized['knowledge_base_ids'] ?? []);
             $mode = $normalized['ai_quality_retrieval_mode'] ?? $readiness['highest_available_mode'];
@@ -230,6 +298,9 @@ class TaskLifecycleService
             $this->assertSelectedModelsUsable($accessAdmin, $normalized);
             $task = Task::query()->create([
                 'name' => $normalized['name'],
+                ...array_key_exists('geo_project_id', $normalized) && Schema::hasColumn('tasks', 'geo_project_id')
+                    ? ['geo_project_id' => (int) $normalized['geo_project_id']]
+                    : [],
                 'title_library_id' => $normalized['title_library_id'],
                 'image_library_id' => $normalized['image_library_id'],
                 'image_count' => $normalized['image_count'],
@@ -424,6 +495,10 @@ class TaskLifecycleService
     public function getTask(int $taskId, ?Admin $modelViewer = null): array
     {
         try {
+            $projectId = request()->attributes->get('geo_project_id');
+            if ($projectId !== null) {
+                Task::query()->where('geo_project_id', (int) $projectId)->findOrFail($taskId);
+            }
             $task = $this->taskMonitoringQueryService->getTaskMonitoringDetail($taskId, $modelViewer);
 
             return [...$task, 'effective_configuration' => $this->taskConfigurationCapabilities($task)];
@@ -450,9 +525,9 @@ class TaskLifecycleService
         ?int $apiTokenId = null,
         ?Admin $responseViewer = null,
     ): array {
-        $this->ensureTaskExists($taskId);
-        $accessAdmin = $this->accessAdmin($auditAdminId);
-        $currentTask = Task::query()->findOrFail($taskId);
+        $accessAdmin = $auditAdminId !== null ? $this->accessAdmin($auditAdminId) : $responseViewer;
+        $projectId = request()->attributes->get('geo_project_id');
+        $currentTask = Task::query()->when($projectId !== null, fn ($query) => $query->where('geo_project_id', (int) $projectId))->findOrFail($taskId);
         if (isset($data['content_type']) && $data['content_type'] !== ($currentTask->content_type ?: 'article')) {
             throw ValidationException::withMessages(['content_type' => '任务类型保持不变，请创建新任务。']);
         }
@@ -501,6 +576,7 @@ class TaskLifecycleService
         DB::transaction(function () use (&$thresholdsOnlyChanged, &$qualityConfigurationChanged, &$qualityControlConfigurationChanged, &$optimizationLevelChanged, &$optimizationWasDisabled, &$samplingWasDisabled, &$preserveWorkflowArticleIds, $normalized, $knowledgeBaseIdsProvided, $knowledgeBaseIds, $status, $taskId, $canManageHostedTask, $auditAdminId, $apiTokenId, $qualityConfigurationRequested, $expectedQualityVersion, $accessAdmin): void {
             $current = Task::query()
                 ->whereKey($taskId)
+                ->when(request()->attributes->has('geo_project_id'), fn ($query) => $query->where('geo_project_id', (int) request()->attributes->get('geo_project_id')))
                 ->lockForUpdate()
                 ->firstOrFail([
                     'id',
@@ -801,6 +877,7 @@ class TaskLifecycleService
         $taskName = DB::transaction(function () use ($taskId, $canManageHostedTask, $auditAdminId, $apiTokenId): string {
             $task = Task::query()
                 ->whereKey($taskId)
+                ->when(request()->attributes->has('geo_project_id'), fn ($query) => $query->where('geo_project_id', (int) request()->attributes->get('geo_project_id')))
                 ->lockForUpdate()
                 ->first([
                     'id',
@@ -987,9 +1064,11 @@ class TaskLifecycleService
         ?int $auditAdminId = null,
         ?int $apiTokenId = null,
     ): array {
-        $restoredTask = DB::transaction(function () use ($taskId, $trashSequence, $canManageProtectedTask, $auditAdminId, $apiTokenId): array {
+        $projectId = request()->attributes->get('geo_project_id');
+        $restoredTask = DB::transaction(function () use ($taskId, $trashSequence, $canManageProtectedTask, $auditAdminId, $apiTokenId, $projectId): array {
             $task = Task::onlyTrashed()
                 ->whereKey($taskId)
+                ->when($projectId !== null, fn ($query) => $query->where('geo_project_id', (int) $projectId))
                 ->lockForUpdate()
                 ->first([
                     'id',
@@ -1127,6 +1206,7 @@ class TaskLifecycleService
         [$cancelledJobs, $runningJobs] = DB::transaction(function () use ($taskId, $canManageHostedTask): array {
             $task = Task::query()
                 ->whereKey($taskId)
+                ->when(request()->attributes->has('geo_project_id'), fn ($query) => $query->where('geo_project_id', (int) request()->attributes->get('geo_project_id')))
                 ->lockForUpdate()
                 ->firstOrFail(['id', 'content_type', 'target_site_key']);
             $this->assertCanManageHostedTask($task, $canManageHostedTask);
@@ -1271,6 +1351,7 @@ class TaskLifecycleService
         $limit = max(1, min(100, $limit));
 
         $q = TaskRun::query()
+            ->when(request()->attributes->has('geo_project_id'), fn ($query) => $query->whereHas('task', fn ($taskQuery) => $taskQuery->where('geo_project_id', (int) request()->attributes->get('geo_project_id'))))
             ->where('task_id', $taskId)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -1294,7 +1375,10 @@ class TaskLifecycleService
      */
     public function getJob(int $jobId, Admin $viewer): array
     {
-        $run = TaskRun::query()->find($jobId);
+        $projectId = request()->attributes->get('geo_project_id');
+        $run = TaskRun::query()
+            ->when($projectId !== null, fn ($query) => $query->whereHas('task', fn ($taskQuery) => $taskQuery->where('geo_project_id', (int) $projectId)))
+            ->find($jobId);
         if (! $run) {
             throw new ApiException('job_not_found', 'Job 不存在', 404);
         }

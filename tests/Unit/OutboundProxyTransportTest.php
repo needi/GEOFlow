@@ -420,7 +420,9 @@ class OutboundProxyTransportTest extends TestCase
                 $csr = openssl_csr_new(['commonName' => $host], $key, $options);
                 $certificate = openssl_csr_sign($csr, null, $key, 1, $options);
                 openssl_x509_export($certificate, $public);
-                openssl_pkey_export($key, $private);
+                if (! openssl_pkey_export($key, $private, null, ['config' => $config])) {
+                    throw new RuntimeException('Unable to export the local TLS fixture private key.');
+                }
                 $certificates[$host] = $directory.'/'.$host.'.pem';
                 file_put_contents($certificates[$host], $public.$private);
                 file_put_contents($ca, $public, FILE_APPEND);

@@ -89,6 +89,7 @@ class HostedSiteHostBoundaryTest extends TestCase
 
     public function test_a_hosted_hostname_cannot_be_promoted_to_the_primary_surface(): void
     {
+        $this->createOnlineProfile('alpha.sites.test');
         config()->set('geoflow.hosted_sites.primary_hosts', ['alpha.sites.test']);
 
         $this->get('http://alpha.sites.test/geo_admin/login')->assertNotFound();

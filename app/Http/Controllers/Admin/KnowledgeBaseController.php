@@ -20,6 +20,7 @@ use App\Services\GeoFlow\KnowledgeSourceParser;
 use App\Services\GeoFlow\MaterialLibraryService;
 use App\Support\AdminActivityLogger;
 use App\Support\AdminWeb;
+use App\Support\GeoFlow\GeoProjectContext;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -52,14 +53,16 @@ class KnowledgeBaseController extends Controller
     /**
      * 列表页。
      */
-    public function index(): View
+    public function index(Request $request): View
     {
+        $project = GeoProjectContext::current($request);
         return view('admin.knowledge-bases.index', [
             'pageTitle' => __('admin.knowledge_bases.page_title'),
             'activeMenu' => 'materials',
             'adminSiteName' => AdminWeb::siteName(),
-            'knowledgeBases' => $this->loadKnowledgeBases(),
-            'stats' => $this->loadStats(),
+            'knowledgeBases' => $this->loadKnowledgeBases((int) $project->id),
+            'geoProject' => $project,
+            'stats' => $this->loadStats((int) $project->id),
             'hasDefaultEmbeddingModel' => $this->hasDefaultEmbeddingModel(),
         ]);
     }
@@ -67,8 +70,9 @@ class KnowledgeBaseController extends Controller
     /**
      * 创建表单页。
      */
-    public function create(): View
+    public function create(Request $request): View
     {
+        $project = GeoProjectContext::current($request);
         return view('admin.knowledge-bases.form', [
             'pageTitle' => __('admin.knowledge_bases.page_title'),
             'activeMenu' => 'materials',
@@ -76,6 +80,7 @@ class KnowledgeBaseController extends Controller
             'isEdit' => false,
             'knowledgeBaseId' => 0,
             'knowledgeForm' => $this->emptyForm(),
+            'geoProject' => $project,
         ]);
     }
 
@@ -84,11 +89,13 @@ class KnowledgeBaseController extends Controller
      */
     public function detail(int $knowledgeBaseId): View|RedirectResponse
     {
+        $project = GeoProjectContext::current(request());
         $knowledgeBase = KnowledgeBase::query()
             ->with([
                 'systemBinding', 'revisions.creator', 'mediaAssets.creator', 'factLibrary.activeRevision',
             ])
             ->whereKey($knowledgeBaseId)
+            ->where('geo_project_id', $project->id)
             ->firstOrFail();
         $isSystemKnowledge = $knowledgeBase->isSystemManaged();
         $admin = auth('admin')->user();
@@ -127,9 +134,11 @@ class KnowledgeBaseController extends Controller
      */
     public function chunks(int $knowledgeBaseId): View
     {
+        $project = GeoProjectContext::current(request());
         $knowledgeBase = KnowledgeBase::query()
             ->with('systemBinding')
             ->whereKey($knowledgeBaseId)
+            ->where('geo_project_id', $project->id)
             ->firstOrFail();
         $admin = auth('admin')->user();
 
@@ -150,7 +159,8 @@ class KnowledgeBaseController extends Controller
      */
     public function updateFromDetail(Request $request, int $knowledgeBaseId): RedirectResponse
     {
-        $knowledgeBase = KnowledgeBase::query()->whereKey($knowledgeBaseId)->firstOrFail();
+        $project = GeoProjectContext::current($request);
+        $knowledgeBase = KnowledgeBase::query()->whereKey($knowledgeBaseId)->where('geo_project_id', $project->id)->firstOrFail();
 
         $payload = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -236,7 +246,8 @@ class KnowledgeBaseController extends Controller
      */
     public function edit(int $knowledgeBaseId): View|RedirectResponse
     {
-        $knowledgeBase = KnowledgeBase::query()->with('systemBinding')->whereKey($knowledgeBaseId)->firstOrFail();
+        $project = GeoProjectContext::current(request());
+        $knowledgeBase = KnowledgeBase::query()->with('systemBinding')->whereKey($knowledgeBaseId)->where('geo_project_id', $project->id)->firstOrFail();
         $isSystemKnowledge = $knowledgeBase->isSystemManaged();
 
         return view('admin.knowledge-bases.form', [
@@ -271,7 +282,8 @@ class KnowledgeBaseController extends Controller
      */
     public function update(Request $request, int $knowledgeBaseId): RedirectResponse
     {
-        $knowledgeBase = KnowledgeBase::query()->whereKey($knowledgeBaseId)->firstOrFail();
+        $project = GeoProjectContext::current($request);
+        $knowledgeBase = KnowledgeBase::query()->whereKey($knowledgeBaseId)->where('geo_project_id', $project->id)->firstOrFail();
 
         $payload = $this->validateKnowledgeForm($request);
         $content = trim((string) $payload['content']);
@@ -330,6 +342,8 @@ class KnowledgeBaseController extends Controller
      */
     public function destroy(int $knowledgeBaseId): RedirectResponse
     {
+        $project = GeoProjectContext::current(request());
+        abort_unless(KnowledgeBase::query()->whereKey($knowledgeBaseId)->where('geo_project_id', $project->id)->exists(), 404);
         try {
             $this->materialLibraryService->delete('knowledge-bases', $knowledgeBaseId);
         } catch (ApiException $exception) {
@@ -348,7 +362,8 @@ class KnowledgeBaseController extends Controller
 
     public function refreshChunks(Request $request, int $knowledgeBaseId): RedirectResponse
     {
-        $knowledgeBase = KnowledgeBase::query()->whereKey($knowledgeBaseId)->firstOrFail();
+        $project = GeoProjectContext::current($request);
+        $knowledgeBase = KnowledgeBase::query()->whereKey($knowledgeBaseId)->where('geo_project_id', $project->id)->firstOrFail();
         if ($knowledgeBase->isSystemManaged()) {
             $admin = $request->user('admin');
             abort_unless($admin instanceof Admin && $admin->canManageProtectedWorkflows(), 403);
@@ -373,10 +388,11 @@ class KnowledgeBaseController extends Controller
 
     public function restoreRevision(Request $request, int $knowledgeBaseId, int $revisionId): RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
         $admin = $request->user('admin');
         abort_unless($admin instanceof Admin && $admin->canManageProtectedWorkflows(), 403);
-        $knowledgeBase = KnowledgeBase::query()->with('systemBinding')->findOrFail($knowledgeBaseId);
-        $revision = KnowledgeBaseRevision::query()->findOrFail($revisionId);
+        $knowledgeBase = KnowledgeBase::query()->with('systemBinding')->where('geo_project_id', $project->id)->findOrFail($knowledgeBaseId);
+        $revision = KnowledgeBaseRevision::query()->where('knowledge_base_id', $knowledgeBaseId)->findOrFail($revisionId);
 
         try {
             $restored = $this->systemKnowledgeBases->restore($knowledgeBase, $revision, $admin);
@@ -397,9 +413,10 @@ class KnowledgeBaseController extends Controller
 
     public function adoptOfficial(Request $request, int $knowledgeBaseId): RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
         $admin = $request->user('admin');
         abort_unless($admin instanceof Admin && $admin->canManageProtectedWorkflows(), 403);
-        $knowledgeBase = KnowledgeBase::query()->with('systemBinding')->findOrFail($knowledgeBaseId);
+        $knowledgeBase = KnowledgeBase::query()->with('systemBinding')->where('geo_project_id', $project->id)->findOrFail($knowledgeBaseId);
         $officialDefinition = $this->systemKnowledgeBases->definition(
             (string) $knowledgeBase->systemBinding?->system_key,
         );
@@ -439,9 +456,10 @@ class KnowledgeBaseController extends Controller
     /**
      * @return array<int, array<string,mixed>>
      */
-    private function loadKnowledgeBases(): array
+    private function loadKnowledgeBases(int $projectId): array
     {
         $query = KnowledgeBase::query()
+            ->where('geo_project_id', $projectId)
             ->select([
                 'id',
                 'name',
@@ -504,13 +522,14 @@ class KnowledgeBaseController extends Controller
     /**
      * @return array{total_knowledge:int,total_words:int,markdown_count:int,word_count:int}
      */
-    private function loadStats(): array
+    private function loadStats(int $projectId): array
     {
+        $query = KnowledgeBase::query()->where('geo_project_id', $projectId);
         return [
-            'total_knowledge' => KnowledgeBase::query()->count(),
-            'total_words' => (int) (KnowledgeBase::query()->sum('word_count') ?? 0),
-            'markdown_count' => KnowledgeBase::query()->where('file_type', 'markdown')->count(),
-            'word_count' => KnowledgeBase::query()->where('file_type', 'word')->count(),
+            'total_knowledge' => (clone $query)->count(),
+            'total_words' => (int) ((clone $query)->sum('word_count') ?? 0),
+            'markdown_count' => (clone $query)->where('file_type', 'markdown')->count(),
+            'word_count' => (clone $query)->where('file_type', 'word')->count(),
         ];
     }
 
@@ -678,8 +697,10 @@ class KnowledgeBaseController extends Controller
             );
             $encodedFilePath = $this->sourceParser->encodeKnowledgeFilePaths($storedPaths);
 
-            $knowledgeBase = DB::transaction(function () use ($knowledgeName, $payload, $content, $fileType, $encodedFilePath): KnowledgeBase {
+            $projectId = (int) GeoProjectContext::current($request)->id;
+            $knowledgeBase = DB::transaction(function () use ($knowledgeName, $payload, $content, $fileType, $encodedFilePath, $projectId): KnowledgeBase {
                 return KnowledgeBase::query()->create([
+                    'geo_project_id' => $projectId,
                     'name' => $knowledgeName,
                     'description' => trim((string) ($payload['description'] ?? '')),
                     'content' => $content,

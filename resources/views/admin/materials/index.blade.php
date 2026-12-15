@@ -113,6 +113,16 @@
             <x-admin.v3.materials-subnav />
         </header>
 
+        <p class="mb-4 text-sm text-gray-600">
+            @if($knowledgeAvailable)
+                知识库与证据统计仅显示项目「{{ $project->name }}」的数据。
+            @elseif($project !== null)
+                项目「{{ $project->name }}」尚未绑定站点，暂不能使用项目知识库。
+            @else
+                请先选择已绑定站点的运营项目，再查看知识库统计。
+            @endif
+            关键词库、标题库、图片库与作者为共享素材。
+        </p>
         <section class="mb-8 overflow-hidden rounded-lg border border-orange-100 bg-white shadow">
             <div class="border-b border-orange-100 bg-orange-50/50 px-6 py-5 lg:px-8">
                 <div class="space-y-5">
@@ -121,7 +131,7 @@
                             <i data-lucide="brain" class="mr-2 h-4 w-4"></i>
                             {{ __('admin.materials.knowledge_hub_label') }}
                         </span>
-                        <a href="{{ route('admin.knowledge-bases.create') }}" class="inline-flex min-h-10 w-fit items-center justify-center gap-2 whitespace-nowrap rounded-md border border-orange-600 bg-orange-600 px-4 text-sm font-semibold text-white transition-[background-color,border-color,transform] duration-150 [@media(hover:hover)]:hover:border-orange-700 [@media(hover:hover)]:hover:bg-orange-700 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">
+                        <a href="{{ route('admin.knowledge-bases.create', $knowledgeProjectParams) }}" class="inline-flex min-h-10 w-fit items-center justify-center gap-2 whitespace-nowrap rounded-md border border-orange-600 bg-orange-600 px-4 text-sm font-semibold text-white transition-[background-color,border-color,transform] duration-150 [@media(hover:hover)]:hover:border-orange-700 [@media(hover:hover)]:hover:bg-orange-700 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">
                             <i data-lucide="plus" class="h-4 w-4"></i>
                             {{ __('admin.materials.knowledge_hub_create') }}
                         </a>
@@ -134,7 +144,7 @@
                                 <i data-lucide="sparkles" class="h-4 w-4"></i>
                                 {{ __('admin.materials.knowledge_hub_enterprise') }}
                             </a>
-                            <a href="{{ route('admin.knowledge-bases.index') }}" class="inline-flex min-h-10 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-orange-700 transition-[background-color,color,transform] duration-150 [@media(hover:hover)]:hover:bg-white [@media(hover:hover)]:hover:text-orange-800 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">
+                            <a href="{{ route('admin.knowledge-bases.index', $knowledgeProjectParams) }}" class="inline-flex min-h-10 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-orange-700 transition-[background-color,color,transform] duration-150 [@media(hover:hover)]:hover:bg-white [@media(hover:hover)]:hover:text-orange-800 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">
                                 <i data-lucide="database" class="h-4 w-4"></i>
                                 {{ __('admin.materials.manage_knowledge_bases') }}
                             </a>
@@ -261,7 +271,7 @@
                     </dl>
 
                     <div class="mt-6 grid grid-cols-1 gap-3 border-t border-gray-100 pt-6 lg:mt-auto">
-                        <a href="{{ route('admin.knowledge-bases.index') }}" class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+                        <a href="{{ route('admin.knowledge-bases.index', $knowledgeProjectParams) }}" class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
                             <i data-lucide="refresh-cw" class="mr-2 h-4 w-4"></i>
                             {{ __('admin.materials.knowledge_hub_refresh_chunks') }}
                         </a>

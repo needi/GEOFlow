@@ -12,15 +12,31 @@ class GeoFlowCrawlIngestCommand extends Command
 
     public function handle(CrawlLogIngestor $ingestor): int
     {
+        $allowedDirectory = realpath((string) config('geoflow.crawl_ingest.allowed_log_directory', base_path('docker-data/nginx-logs')));
+        if ($allowedDirectory === false) {
+            $this->error('Allowed nginx log directory is unavailable.');
+            return self::FAILURE;
+        }
+
         $patterns = $this->option('path') ?: [base_path('docker-data/nginx-logs/*.log')];
         $paths = [];
         foreach ($patterns as $pattern) {
             $matches = glob($pattern, GLOB_NOSORT);
-            if ($matches !== false) {
-                array_push($paths, ...$matches);
+            if ($matches === false) {
+                $this->error('Unable to resolve log path pattern.');
+                return self::FAILURE;
+            }
+            foreach ($matches as $match) {
+                $realPath = realpath($match);
+                if ($realPath === false || ! is_file($realPath) || ! str_starts_with($realPath, $allowedDirectory.DIRECTORY_SEPARATOR)) {
+                    $this->error('Log path is outside the allowed nginx log directory or is not a file.');
+                    return self::FAILURE;
+                }
+                $paths[] = $realPath;
             }
         }
-        $stats = $ingestor->ingest(array_values(array_unique($paths)), max(1, (int) $this->option('limit')), (bool) $this->option('dry-run'), (bool) $this->option('all'));
+        $paths = array_values(array_unique($paths));
+        $stats = $ingestor->ingest($paths, max(1, (int) $this->option('limit')), (bool) $this->option('dry-run'), (bool) $this->option('all'));
         $result = ['window' => 'new bytes since per-file cursor', 'dry_run' => (bool) $this->option('dry-run'), ...$stats];
         if ($this->option('json')) {
             $this->line(json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));

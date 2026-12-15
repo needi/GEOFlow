@@ -8,6 +8,7 @@ use App\Models\AiVisibilityTopic;
 use App\Models\GeoAction;
 use App\Models\GeoObservation;
 use App\Models\GeoProject;
+use App\Models\HostedSiteProfile;
 use App\Models\GeoQuerySet;
 use App\Models\GeoQuery;
 use App\Models\GeoSourceTarget;
@@ -62,6 +63,231 @@ class GeoFlowGeoIsolationTest extends TestCase
         ]);
     }
 
+    private function bindHostedSite(GeoProject $project, string $hostname): void
+    {
+        $channel = \App\Models\DistributionChannel::query()->create([
+            'name' => $hostname,
+            'domain' => $hostname,
+            'endpoint_url' => 'https://'.$hostname,
+            'channel_type' => \App\Models\DistributionChannel::TYPE_HOSTED_SITE,
+            'front_mode' => 'rewrite',
+            'site_settings' => [],
+            'channel_config' => [],
+            'status' => 'paused',
+        ]);
+        HostedSiteProfile::query()->create([
+            'distribution_channel_id' => $channel->id,
+            'geo_project_id' => $project->id,
+            'hostname' => $hostname,
+            'root_domain' => $hostname,
+        ]);
+    }
+
+    public function test_content_operational_routes_require_a_valid_project_and_hide_cross_project_ids(): void
+    {
+        $admin = $this->makeAdmin('content-isolation-root', 'super_admin');
+        $projectA = $this->makeProject('content-a', $admin->id);
+        $projectB = $this->makeProject('content-b', $admin->id);
+        $this->bindHostedSite($projectA, 'content-a.test');
+        $this->bindHostedSite($projectB, 'content-b.test');
+
+        $category = \App\Models\Category::query()->create(['name' => 'isolated-category', 'slug' => 'isolated-category']);
+        $author = \App\Models\Author::query()->create(['name' => 'isolated-author']);
+        $articleA = Article::query()->create(['title' => 'A 项目私有文章', 'slug' => 'article-a', 'content' => 'A 内容', 'category_id' => $category->id, 'author_id' => $author->id, 'geo_project_id' => $projectA->id]);
+        $articleB = Article::query()->create(['title' => 'B 项目文章', 'slug' => 'article-b', 'content' => 'B 内容', 'category_id' => $category->id, 'author_id' => $author->id, 'geo_project_id' => $projectB->id]);
+        $knowledgeA = \App\Models\KnowledgeBase::query()->create(['name' => 'A 项目知识库', 'geo_project_id' => $projectA->id]);
+
+        $session = [Admin::AUTH_VERSION_SESSION_KEY => (int) $admin->auth_version, 'geo_project_id' => $projectB->id];
+        $this->withSession($session)->actingAs($admin, 'admin')
+            ->get(route('admin.articles.index'))
+            ->assertOk()
+            ->assertDontSee('A 项目私有文章')
+            ->assertSee('B 项目文章');
+        $this->withSession($session)->actingAs($admin, 'admin')
+            ->get(route('admin.articles.edit', $articleA->id))
+            ->assertNotFound();
+        $this->withSession($session)->actingAs($admin, 'admin')
+            ->get(route('admin.knowledge-bases.detail', $knowledgeA->id))
+            ->assertNotFound();
+        $this->withSession($session)->actingAs($admin, 'admin')
+            ->get(route('admin.articles.edit', $articleB->id))
+            ->assertOk();
+    }
+
+    public function test_admin_can_select_an_owned_geo_project(): void
+    {
+        $admin = $this->makeAdmin('project-select-admin', 'super_admin');
+        $project = $this->makeProject('project-select-owned', null);
+
+        $this->withSession([Admin::AUTH_VERSION_SESSION_KEY => (int) $admin->auth_version])
+            ->actingAs($admin, 'admin')
+            ->post(route('admin.geo.projects.select'), ['project_id' => $project->id])
+            ->assertRedirect();
+
+        $this->assertSame($project->id, session('geo_project_id'));
+    }
+
+    public function test_switch_project_from_an_explicit_content_url_goes_to_the_new_project(): void
+    {
+        config()->set('geoflow.admin_ui_v3_enabled', true);
+        $admin = $this->makeAdmin('switch-content-admin');
+        $old = $this->makeProject('switch-old', $admin->id);
+        $new = $this->makeProject('switch-new', $admin->id);
+        $foreign = $this->makeProject('switch-foreign', null);
+        $this->bindHostedSite($old, 'switch-old.test');
+        $this->bindHostedSite($new, 'switch-new.test');
+
+        $this->actingAs($admin, 'admin')->withSession([Admin::AUTH_VERSION_SESSION_KEY => (int) $admin->auth_version]);
+        $oldUrl = route('admin.articles.index', ['project_id' => $old->id]);
+        $newUrl = route('admin.articles.index', ['project_id' => $new->id]);
+        $this->get(route('admin.articles.index'))->assertOk()->assertSee($newUrl, false)->assertDontSee($foreign->name);
+        $this->get($oldUrl)->assertOk()->assertSee('name="return_route" value="admin.articles.index"', false);
+        $this->from($oldUrl)->post(route('admin.geo.projects.select'), [
+            'project_id' => $new->id,
+            'return_route' => 'admin.articles.index',
+        ])->assertRedirect($newUrl)->assertSessionHas('geo_project_id', $new->id);
+        $this->get($newUrl)->assertOk()->assertSee('switch-new');
+        $this->from($oldUrl)->post(route('admin.geo.projects.select'), [
+            'project_id' => $foreign->id,
+            'return_route' => 'admin.articles.index',
+        ])->assertNotFound()->assertSessionHas('geo_project_id', $new->id);
+    }
+
+    public function test_materials_knowledge_stats_and_links_follow_the_authorized_project(): void
+    {
+        $admin = $this->makeAdmin('materials-scope-admin');
+        $a = $this->makeProject('materials-scope-a', $admin->id);
+        $b = $this->makeProject('materials-scope-b', null);
+        $this->bindHostedSite($a, 'materials-scope-a.test');
+        $this->bindHostedSite($b, 'materials-scope-b.test');
+        foreach ([$a->id, $b->id, null] as $i => $projectId) {
+            \App\Models\KnowledgeBase::query()->create(['name' => 'Materials KB '.$i, 'geo_project_id' => $projectId]);
+        }
+
+        $this->actingAs($admin, 'admin')->withSession([Admin::AUTH_VERSION_SESSION_KEY => (int) $admin->auth_version]);
+        $this->get(route('admin.materials.index'))->assertOk()->assertViewHas('stats', fn ($stats) => $stats['knowledge_bases'] === 0);
+        $params = ['project_id' => $a->id];
+        $this->get(route('admin.materials.index', $params))->assertOk()
+            ->assertViewHas('stats', fn ($stats) => $stats['knowledge_bases'] === 1)
+            ->assertSee(route('admin.knowledge-bases.index', $params), false)
+            ->assertSee(route('admin.knowledge-bases.create', $params), false)
+            ->assertSee('共享素材');
+        $this->get(route('admin.knowledge-bases.index', $params))->assertOk()->assertSee('Materials KB 0')->assertDontSee('Materials KB 1');
+        $this->get(route('admin.materials.index', ['project_id' => $b->id]))->assertNotFound();
+    }
+
+    public function test_project_content_entry_pages_explain_missing_selection_and_missing_site(): void
+    {
+        $admin = $this->makeAdmin('content-entry-admin', 'super_admin');
+        $project = $this->makeProject('content-entry-project', null);
+        $this->actingAs($admin, 'admin')->withSession([
+            Admin::AUTH_VERSION_SESSION_KEY => (int) $admin->auth_version,
+        ]);
+
+        $routes = [
+            'admin.tasks.index', 'admin.tasks.create',
+            'admin.articles.index', 'admin.articles.create',
+            'admin.knowledge-bases.index', 'admin.knowledge-bases.create',
+            'admin.topics.index', 'admin.topics.create',
+        ];
+        foreach ($routes as $route) {
+            $this->get(route($route))->assertOk()->assertSee('请先选择运营项目');
+        }
+        $this->withSession(['geo_project_id' => $project->id]);
+        foreach ($routes as $route) {
+            $this->get(route($route))->assertOk()->assertSee('此运营项目尚未绑定站点');
+        }
+    }
+
+    public function test_unbound_project_shows_guidance_in_article_and_knowledge_base_pages(): void
+    {
+        $admin = $this->makeAdmin('unbound-content-admin', 'super_admin');
+        $project = $this->makeProject('unbound-content-project', null);
+
+        $this->withSession([
+            Admin::AUTH_VERSION_SESSION_KEY => (int) $admin->auth_version,
+            'geo_project_id' => $project->id,
+        ])->actingAs($admin, 'admin')
+            ->get(route('admin.articles.index'))
+            ->assertOk()
+            ->assertSee('此运营项目尚未绑定站点')
+            ->assertSee('查看 GEO 项目');
+
+        $this->withSession([
+            Admin::AUTH_VERSION_SESSION_KEY => (int) $admin->auth_version,
+            'geo_project_id' => $project->id,
+        ])->actingAs($admin, 'admin')
+            ->get(route('admin.knowledge-bases.index'))
+            ->assertOk()
+            ->assertSee('此运营项目尚未绑定站点');
+    }
+
+    public function test_background_content_ids_cannot_cross_selected_project(): void
+    {
+        $adminA = $this->makeAdmin('content-owner-a');
+        $adminB = $this->makeAdmin('content-owner-b');
+        $projectA = $this->makeProject('background-content-a', $adminA->id);
+        $projectB = $this->makeProject('background-content-b', $adminB->id);
+        $this->bindHostedSite($projectA, 'background-a.test');
+        $this->bindHostedSite($projectB, 'background-b.test');
+
+        $category = \App\Models\Category::query()->create(['name' => 'background-category', 'slug' => 'background-category']);
+        $author = \App\Models\Author::query()->create(['name' => 'background-author']);
+        $article = Article::query()->create([
+            'title' => 'A private background article', 'slug' => 'background-article-a', 'content' => 'Original content',
+            'category_id' => $category->id, 'author_id' => $author->id, 'geo_project_id' => $projectA->id,
+        ]);
+        $task = \App\Models\Task::query()->create([
+            'name' => 'A private background task', 'status' => 'paused', 'target_site_key' => 'hosted:1',
+            'geo_project_id' => $projectA->id,
+        ]);
+        $topic = \App\Models\Topic::factory()->create([
+            'site_key' => 'primary', 'geo_project_id' => $projectA->id,
+        ]);
+        $knowledge = \App\Models\KnowledgeBase::query()->create([
+            'name' => 'A private background knowledge', 'content' => 'Original knowledge', 'geo_project_id' => $projectA->id,
+        ]);
+
+        $session = [Admin::AUTH_VERSION_SESSION_KEY => (int) $adminB->auth_version, 'geo_project_id' => $projectB->id];
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->get(route('admin.articles.edit', $article->id))->assertNotFound();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->put(route('admin.articles.update', $article->id), ['title' => 'Tampered'])->assertNotFound();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->post(route('admin.articles.batch.delete'), ['article_ids' => [$article->id]])->assertNotFound();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->get(route('admin.tasks.edit', $task->id))->assertNotFound();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->post(route('admin.tasks.toggle-status', $task->id))->assertNotFound();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->post(route('admin.tasks.delete', $task->id))->assertNotFound();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->get(route('admin.topics.edit', $topic->id))->assertNotFound();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->post(route('admin.topics.action', ['topic' => $topic->id, 'action' => 'trash']))->assertNotFound();
+        $model = new \App\Models\AiModel(['name' => 'background-test-model', 'model_id' => 'test-chat', 'model_type' => 'chat', 'api_url' => 'https://api.example.test/v1', 'api_key' => 'test-secret', 'status' => 'active', 'daily_limit' => 0]);
+        $model->save();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->post(route('admin.topics.bulk'), [
+                'topic_ids' => [$topic->id], 'action' => 'generate', 'versions' => [$topic->id => ['draft' => 1]],
+                'request_id' => (string) \Illuminate\Support\Str::uuid(), 'model_id' => $model->id,
+            ])->assertNotFound();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->get(route('admin.knowledge-bases.detail', $knowledge->id))->assertNotFound();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->get(route('admin.knowledge-bases.facts.index', $knowledge->id))->assertNotFound();
+        $this->withSession($session)->actingAs($adminB, 'admin')
+            ->put(route('admin.knowledge-bases.detail.update', $knowledge->id), [
+                'name' => 'Tampered', 'content' => 'Tampered', 'file_type' => 'markdown',
+            ])->assertNotFound();
+
+        $this->assertSame('A private background article', $article->fresh()->title);
+        $this->assertSame('A private background task', $task->fresh()->name);
+        $this->assertNull($topic->fresh()->deleted_at);
+        $this->assertSame('A private background knowledge', $knowledge->fresh()->name);
+        $this->assertSame('Original knowledge', $knowledge->fresh()->content);
+    }
+
     public function test_schema_v2_adds_owner_column_idempotently(): void
     {
         foreach (['geo_projects', 'ai_visibility_topics', 'ai_visibility_competitors'] as $table) {
@@ -71,7 +297,7 @@ class GeoFlowGeoIsolationTest extends TestCase
         // 重复安装不应报错，也不应重复加列
         $this->artisan('geoflow:geo:schema')->assertExitCode(0);
         $this->artisan('geoflow:geo:schema', ['--status' => true])
-            ->expectsOutputToContain('installed version: 9')
+            ->expectsOutputToContain('installed version: 10')
             ->assertExitCode(0);
     }
 

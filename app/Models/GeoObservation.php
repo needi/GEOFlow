@@ -13,4 +13,16 @@ class GeoObservation extends Model
     public function collectionCycle(): BelongsTo { return $this->belongsTo(GeoCollectionCycle::class, 'geo_collection_cycle_id'); }
     public function geoQuery(): BelongsTo { return $this->belongsTo(GeoQuery::class, 'geo_query_id'); }
     public function visibilityRun(): BelongsTo { return $this->belongsTo(AiVisibilityRun::class, 'ai_visibility_run_id'); }
+
+    public function answerText(): ?string
+    {
+        foreach (['run.answer_text', 'answer', 'response', 'result.answer'] as $path) {
+            $answer = data_get($this->raw_payload, $path);
+            if (is_string($answer) && trim($answer) !== '') {
+                return trim($answer);
+            }
+        }
+
+        return null;
+    }
 }

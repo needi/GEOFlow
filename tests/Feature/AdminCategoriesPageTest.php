@@ -9,12 +9,15 @@ use App\Models\Category;
 use App\Support\AdminWeb;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 /**
  * 后台栏目管理页最小可用测试：鉴权、页面可达、入口链接正确。
  */
 class AdminCategoriesPageTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     public function test_guest_is_redirected_to_admin_login_when_visiting_categories_page(): void

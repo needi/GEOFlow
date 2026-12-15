@@ -93,6 +93,7 @@ return [
         'group_system' => 'System',
         'data_center' => 'Data Center',
         'geo' => 'GEO Operations',
+        'brand_diagnosis' => 'Brand Diagnosis',
         'dashboard' => 'Dashboard',
         'analytics' => 'Growth Center',
         'tasks' => 'Tasks',

@@ -74,6 +74,8 @@ final class HostedSiteAllocator
                     || (int) $article->task_id !== (int) $task->id
                     || (int) $request->article_id !== (int) $article->id
                     || (int) $request->hosted_site_profile_id !== (int) $profile->id
+                    || $profile->geo_project_id !== $task->geo_project_id
+                    || $article->geo_project_id !== $task->geo_project_id
                     || (string) $task->publish_scope !== 'distribution_only'
                     || $hostedChannelIds !== [(int) $lockedChannel->id]
                     || ! in_array((string) $article->status, ['private', 'published'], true)

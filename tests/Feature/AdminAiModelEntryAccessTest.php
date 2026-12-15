@@ -8,6 +8,9 @@ use App\Models\AiModel;
 use App\Models\Article;
 use App\Models\Author;
 use App\Models\Category;
+use App\Models\DistributionChannel;
+use App\Models\GeoProject;
+use App\Models\HostedSiteProfile;
 use App\Models\KeywordLibrary;
 use App\Models\KnowledgeBase;
 use App\Models\Prompt;
@@ -99,8 +102,10 @@ class AdminAiModelEntryAccessTest extends TestCase
         );
         $archivedModel = $this->model($actor, 'Task Response Archived Secret', 'chat');
         $archivedModel->forceFill(['archived_at' => now()])->save();
+        $project = $this->projectFor($actor);
 
         $personalTask = Task::query()->create([
+            'geo_project_id' => $project->id,
             'name' => 'Visible personal task',
             'status' => 'paused',
             'ai_model_id' => $personal->id,
@@ -108,6 +113,7 @@ class AdminAiModelEntryAccessTest extends TestCase
         ]);
         foreach ([$peerModel, $systemModel, $archivedModel] as $index => $hiddenModel) {
             Task::query()->create([
+                'geo_project_id' => $project->id,
                 'name' => 'Hidden reference task '.($index + 1),
                 'status' => 'paused',
                 'ai_model_id' => $hiddenModel->id,
@@ -119,7 +125,7 @@ class AdminAiModelEntryAccessTest extends TestCase
         DB::flushQueryLog();
         DB::enableQueryLog();
         $response = $this->withHeader('Authorization', 'Bearer '.$token)
-            ->getJson('/api/v1/tasks')
+            ->getJson('/api/v1/tasks?project_id='.$project->id)
             ->assertOk();
         $modelQueries = collect(DB::getQueryLog())
             ->filter(static fn (array $query): bool => str_contains(strtolower((string) $query['query']), 'ai_models'));
@@ -150,7 +156,7 @@ class AdminAiModelEntryAccessTest extends TestCase
         }
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->getJson('/api/v1/tasks/'.(int) $personalTask->id)
+            ->getJson('/api/v1/tasks/'.(int) $personalTask->id.'?project_id='.$project->id)
             ->assertOk()
             ->assertJsonPath('data.ai_model_id', (int) $personal->id)
             ->assertJsonPath('data.ai_model_accessible', true)
@@ -159,7 +165,7 @@ class AdminAiModelEntryAccessTest extends TestCase
 
         $provider->forceFill(['status' => 'inactive'])->save();
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->getJson('/api/v1/tasks/'.(int) $personalTask->id)
+            ->getJson('/api/v1/tasks/'.(int) $personalTask->id.'?project_id='.$project->id)
             ->assertOk()
             ->assertJsonPath('data.ai_model_id', (int) $personal->id)
             ->assertJsonPath('data.ai_quality_model_id', null)
@@ -173,7 +179,7 @@ class AdminAiModelEntryAccessTest extends TestCase
             'ai_config_access_version' => (int) $actor->ai_config_access_version + 1,
         ])->save();
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->getJson('/api/v1/tasks/'.(int) $personalTask->id)
+            ->getJson('/api/v1/tasks/'.(int) $personalTask->id.'?project_id='.$project->id)
             ->assertOk()
             ->assertJsonPath('data.ai_quality_model_id', null)
             ->assertJsonPath('data.ai_quality_model_accessible', false)
@@ -185,7 +191,9 @@ class AdminAiModelEntryAccessTest extends TestCase
         $superAdmin = $this->admin('task-response-super', 'super_admin');
         $ordinaryAdmin = $this->admin('task-response-ordinary', 'admin');
         $privateModel = $this->model($ordinaryAdmin, 'Ordinary Private Task Model', 'chat');
+        $project = $this->projectFor($superAdmin);
         $task = Task::query()->create([
+            'geo_project_id' => $project->id,
             'name' => 'Task with ordinary private model',
             'status' => 'paused',
             'ai_model_id' => $privateModel->id,
@@ -193,7 +201,7 @@ class AdminAiModelEntryAccessTest extends TestCase
         ]);
 
         $response = $this->actingWithToken($superAdmin, ['tasks:read'])
-            ->getJson('/api/v1/tasks/'.(int) $task->id)
+            ->getJson('/api/v1/tasks/'.(int) $task->id.'?project_id='.$project->id)
             ->assertOk()
             ->assertJsonPath('data.ai_model_id', null)
             ->assertJsonPath('data.ai_model_name', null)
@@ -231,8 +239,10 @@ class AdminAiModelEntryAccessTest extends TestCase
     public function test_api_task_error_projection_never_exposes_historical_provider_diagnostics(): void
     {
         $actor = $this->admin('task-error-projection-actor', 'admin');
+        $project = $this->projectFor($actor);
         $model = $this->model($actor, 'Task Error Private Model Name', 'chat');
         $task = Task::query()->create([
+            'geo_project_id' => $project->id,
             'name' => 'Task with unsafe historical errors',
             'status' => 'active',
             'ai_model_id' => $model->id,
@@ -246,7 +256,7 @@ class AdminAiModelEntryAccessTest extends TestCase
         $run->forceFill(['error_code' => 'ai_config_access_revoked'])->save();
 
         $response = $this->actingWithToken($actor, ['tasks:read'])
-            ->getJson('/api/v1/tasks/'.(int) $task->id)
+            ->getJson('/api/v1/tasks/'.(int) $task->id.'?project_id='.$project->id)
             ->assertOk()
             ->assertJsonPath('data.batch_error_message', 'ai_config_access_revoked')
             ->assertJsonPath('data.task_progress.last_error_message', 'task_execution_failed');
@@ -273,10 +283,11 @@ class AdminAiModelEntryAccessTest extends TestCase
         $peer = $this->admin('peer', 'admin');
         $peerModel = $this->model($peer, 'Peer Chat', 'chat');
         $systemModel = $this->model($actor, 'System Chat', 'chat', AiModel::ACCESS_SCOPE_SYSTEM_ONLY);
+        $project = $this->projectFor($actor);
 
         foreach ([$peerModel, $systemModel] as $model) {
             $this->actingWithToken($actor, ['tasks:write'])
-                ->postJson('/api/v1/tasks', $this->taskPayload((int) $model->id))
+                ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $model->id))
                 ->assertNotFound()
                 ->assertJsonPath('error.code', 'ai_model_not_accessible');
         }
@@ -288,16 +299,17 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $actor = $this->admin('actor', 'admin');
         $peer = $this->admin('peer', 'admin');
+        $project = $this->projectFor($actor);
         $personal = $this->model($actor, 'Personal Chat', 'chat');
         $peerModel = $this->model($peer, 'Peer Chat', 'chat');
         $token = $actor->createToken('tasks', ['tasks:write', 'tasks:read'])->plainTextToken;
         $created = $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $personal->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $personal->id))
             ->assertCreated();
         $taskId = (int) $created->json('data.id');
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->patchJson('/api/v1/tasks/'.$taskId, [
+            ->patchJson('/api/v1/tasks/'.$taskId.'?project_id='.$project->id, [
                 'ai_model_id' => $peerModel->id,
                 'config_version' => 1,
             ])
@@ -311,10 +323,11 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $provider = $this->admin('provider', 'super_admin');
         $actor = $this->admin('actor', 'admin', $provider);
+        $project = $this->projectFor($actor);
         $shared = $this->model($provider, 'Shared Chat', 'chat');
         $token = $actor->createToken('tasks', ['tasks:write', 'tasks:read'])->plainTextToken;
         $created = $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $shared->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $shared->id))
             ->assertCreated()
             ->assertJsonPath('data.ai_model_id', (int) $shared->id)
             ->assertJsonPath('data.ai_model_name', 'Shared Chat')
@@ -327,7 +340,7 @@ class AdminAiModelEntryAccessTest extends TestCase
         ])->save();
 
         $response = $this->withHeader('Authorization', 'Bearer '.$token)
-            ->patchJson('/api/v1/tasks/'.$taskId, [
+            ->patchJson('/api/v1/tasks/'.$taskId.'?project_id='.$project->id, [
                 'ai_model_id' => $shared->id,
                 'name' => 'Updated without changing model',
                 'config_version' => 1,
@@ -351,13 +364,14 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $provider = $this->admin('task-replay-provider', 'super_admin');
         $actor = $this->admin('task-replay-actor', 'admin', $provider);
+        $project = $this->projectFor($actor);
         $shared = $this->model($provider, 'Replay Shared Secret Name', 'chat');
         $token = $actor->createToken('task-replay', ['tasks:write', 'tasks:read'])->plainTextToken;
         $payload = $this->taskPayload((int) $shared->id);
 
         $created = $this->withHeader('Authorization', 'Bearer '.$token)
             ->withHeader('X-Idempotency-Key', 'task-model-access-replay')
-            ->postJson('/api/v1/tasks', $payload)
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $payload)
             ->assertCreated()
             ->assertJsonPath('data.ai_model_id', (int) $shared->id)
             ->assertJsonPath('data.ai_model_name', 'Replay Shared Secret Name')
@@ -379,7 +393,7 @@ class AdminAiModelEntryAccessTest extends TestCase
 
         $replay = $this->withHeader('Authorization', 'Bearer '.$token)
             ->withHeader('X-Idempotency-Key', 'task-model-access-replay')
-            ->postJson('/api/v1/tasks', $payload)
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $payload)
             ->assertCreated()
             ->assertJsonPath('data.ai_model_id', null)
             ->assertJsonPath('data.ai_model_name', null)
@@ -400,9 +414,10 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $provider = $this->admin('reactivation-provider', 'super_admin');
         $actor = $this->admin('reactivation-actor', 'admin', $provider);
+        $project = $this->projectFor($actor);
         $shared = $this->model($provider, 'Reactivation Shared Chat', 'chat');
         $created = $this->actingWithToken($actor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $shared->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $shared->id))
             ->assertCreated();
         $taskId = (int) $created->json('data.id');
         $actor->forceFill([
@@ -429,10 +444,11 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $provider = $this->admin('quality-reenable-provider', 'super_admin');
         $actor = $this->admin('quality-reenable-actor', 'admin', $provider);
+        $project = $this->projectFor($actor);
         $personal = $this->model($actor, 'Quality Reenable Personal Chat', 'chat');
         $sharedQuality = $this->model($provider, 'Quality Reenable Shared Chat', 'chat');
         $created = $this->actingWithToken($actor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $personal->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $personal->id))
             ->assertCreated();
         $taskId = (int) $created->json('data.id');
         Task::query()->whereKey($taskId)->update([
@@ -469,9 +485,10 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $provider = $this->admin('api-start-provider', 'super_admin');
         $actor = $this->admin('api-start-actor', 'admin', $provider);
+        $project = $this->projectFor($actor);
         $shared = $this->model($provider, 'API Start Shared Chat', 'chat');
         $created = $this->actingWithToken($actor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $shared->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $shared->id))
             ->assertCreated();
         $task = Task::query()->findOrFail((int) $created->json('data.id'));
         $this->addReadyTitle($task);
@@ -481,7 +498,7 @@ class AdminAiModelEntryAccessTest extends TestCase
         ])->save();
 
         $this->actingWithToken($actor, ['tasks:write'])
-            ->postJson('/api/v1/tasks/'.$task->id.'/start')
+            ->postJson('/api/v1/tasks/'.$task->id.'/start?project_id='.$project->id)
             ->assertNotFound()
             ->assertJsonPath('error.code', 'ai_model_not_accessible');
 
@@ -493,15 +510,16 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $executor = $this->admin('api-start-executor', 'admin');
         $operator = $this->admin('api-start-operator', 'super_admin');
+        $project = $this->projectFor($executor);
         $privateModel = $this->model($executor, 'Executor-only Start Model', 'chat');
         $created = $this->actingWithToken($executor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $privateModel->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $privateModel->id))
             ->assertCreated();
         $task = Task::query()->findOrFail((int) $created->json('data.id'));
         $this->addReadyTitle($task);
 
         $this->actingWithToken($operator, ['tasks:write'])
-            ->postJson('/api/v1/tasks/'.$task->id.'/start')
+            ->postJson('/api/v1/tasks/'.$task->id.'/start?project_id='.$project->id)
             ->assertNotFound()
             ->assertJsonPath('error.code', 'ai_model_not_accessible');
 
@@ -513,20 +531,21 @@ class AdminAiModelEntryAccessTest extends TestCase
         Queue::fake();
         $executor = $this->admin('api-enqueue-executor', 'admin');
         $operator = $this->admin('api-enqueue-operator', 'admin');
+        $project = $this->projectFor($executor);
         $privateModel = $this->model($executor, 'Executor-only Enqueue Model', 'chat');
         $created = $this->actingWithToken($executor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $privateModel->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $privateModel->id))
             ->assertCreated();
         $task = Task::query()->findOrFail((int) $created->json('data.id'));
         $this->addReadyTitle($task);
         $this->actingWithToken($executor, ['tasks:write'])
-            ->postJson('/api/v1/tasks/'.$task->id.'/start')
+            ->postJson('/api/v1/tasks/'.$task->id.'/start?project_id='.$project->id)
             ->assertOk();
 
         $this->actingWithToken($operator, ['tasks:write'])
-            ->postJson('/api/v1/tasks/'.$task->id.'/enqueue')
+            ->postJson('/api/v1/tasks/'.$task->id.'/enqueue?project_id='.$project->id)
             ->assertNotFound()
-            ->assertJsonPath('error.code', 'ai_model_not_accessible');
+            ->assertJsonPath('error.code', 'not_found');
 
         $this->assertDatabaseCount('task_runs', 0);
         Queue::assertNothingPushed();
@@ -536,9 +555,10 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $executor = $this->admin('active-update-executor', 'admin');
         $operator = $this->admin('active-update-operator', 'admin');
+        $project = $this->projectFor($executor);
         $privateModel = $this->model($executor, 'Executor-only Active Update Model', 'chat');
         $created = $this->actingWithToken($executor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $privateModel->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $privateModel->id))
             ->assertCreated();
         $task = Task::query()->findOrFail((int) $created->json('data.id'));
         $originalPromptId = (int) $task->prompt_id;
@@ -549,16 +569,16 @@ class AdminAiModelEntryAccessTest extends TestCase
         ]);
         $this->addReadyTitle($task);
         $this->actingWithToken($executor, ['tasks:write'])
-            ->postJson('/api/v1/tasks/'.$task->id.'/start')
+            ->postJson('/api/v1/tasks/'.$task->id.'/start?project_id='.$project->id)
             ->assertOk();
 
         $this->actingWithToken($operator, ['tasks:write'])
-            ->patchJson('/api/v1/tasks/'.$task->id, [
+            ->patchJson('/api/v1/tasks/'.$task->id.'?project_id='.$project->id, [
                 'prompt_id' => $replacementPrompt->id,
                 'config_version' => 1,
             ])
             ->assertNotFound()
-            ->assertJsonPath('error.code', 'ai_model_not_accessible');
+            ->assertJsonPath('error.code', 'not_found');
 
         $this->assertSame($originalPromptId, (int) $task->fresh()->prompt_id);
     }
@@ -566,15 +586,16 @@ class AdminAiModelEntryAccessTest extends TestCase
     public function test_admin_batch_start_rejects_a_disabled_persisted_model(): void
     {
         $actor = $this->admin('batch-start-actor', 'admin');
+        $project = $this->projectFor($actor);
         $model = $this->model($actor, 'Batch Start Model', 'chat');
         $created = $this->actingWithToken($actor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $model->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $model->id))
             ->assertCreated();
         $task = Task::query()->findOrFail((int) $created->json('data.id'));
         $this->addReadyTitle($task);
         $model->forceFill(['status' => 'inactive'])->save();
 
-        $this->actingAs($actor, 'admin')
+        $this->withSession(['geo_project_id' => $project->id])->actingAs($actor, 'admin')
             ->postJson(route('admin.tasks.batch'), [
                 'task_id' => $task->id,
                 'action' => 'start',
@@ -588,15 +609,16 @@ class AdminAiModelEntryAccessTest extends TestCase
     public function test_admin_toggle_start_rejects_a_persisted_execution_role_change(): void
     {
         $actor = $this->admin('toggle-start-actor', 'admin');
+        $project = $this->projectFor($actor);
         $model = $this->model($actor, 'Toggle Start Model', 'chat');
         $created = $this->actingWithToken($actor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $model->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $model->id))
             ->assertCreated();
         $task = Task::query()->findOrFail((int) $created->json('data.id'));
         $this->addReadyTitle($task);
         $actor->forceFill(['role' => 'super_admin'])->save();
 
-        $this->actingAs($actor->fresh(), 'admin')
+        $this->withSession(['geo_project_id' => $project->id])->actingAs($actor->fresh(), 'admin')
             ->post(route('admin.tasks.toggle-status', ['taskId' => $task->id]), [
                 'status' => 'paused',
             ])
@@ -610,20 +632,22 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $executor = $this->admin('executor', 'admin');
         $editor = $this->admin('editor', 'super_admin');
+        $executorProject = $this->projectFor($executor);
+        $editorProject = $this->projectFor($editor);
         $executorModel = $this->model($executor, 'Executor Chat', 'chat');
         $editorModel = $this->model($editor, 'Editor Chat', 'chat');
         $created = $this->actingWithToken($executor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $executorModel->id))
+            ->postJson('/api/v1/tasks?project_id='.$executorProject->id, $this->taskPayload((int) $executorModel->id))
             ->assertCreated();
         $taskId = (int) $created->json('data.id');
 
         $this->actingWithToken($editor, ['tasks:write'])
-            ->patchJson('/api/v1/tasks/'.$taskId, [
+            ->patchJson('/api/v1/tasks/'.$taskId.'?project_id='.$editorProject->id, [
                 'ai_model_id' => $editorModel->id,
                 'config_version' => 1,
             ])
             ->assertNotFound()
-            ->assertJsonPath('error.code', 'ai_model_not_accessible');
+            ->assertJsonPath('error.code', 'not_found');
 
         $this->assertDatabaseHas('tasks', [
             'id' => $taskId,
@@ -636,15 +660,17 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $executor = $this->admin('executor', 'admin');
         $editor = $this->admin('editor', 'super_admin');
+        $executorProject = $this->projectFor($executor);
+        $editorProject = $this->projectFor($editor);
         $executorModel = $this->model($executor, 'Executor Private Chat', 'chat');
         $editorModel = $this->model($editor, 'Editor Chat', 'chat');
         $created = $this->actingWithToken($executor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $executorModel->id))
+            ->postJson('/api/v1/tasks?project_id='.$executorProject->id, $this->taskPayload((int) $executorModel->id))
             ->assertCreated();
         $taskId = (int) $created->json('data.id');
 
         $this->actingWithToken($editor, ['tasks:write'])
-            ->patchJson('/api/v1/tasks/'.$taskId, [
+            ->patchJson('/api/v1/tasks/'.$taskId.'?project_id='.$executorProject->id, [
                 'name' => 'Governed task rename',
                 'ai_model_id' => $executorModel->id,
                 'config_version' => 1,
@@ -652,7 +678,7 @@ class AdminAiModelEntryAccessTest extends TestCase
             ->assertOk();
 
         $this->actingWithToken($editor, ['tasks:write'])
-            ->patchJson('/api/v1/tasks/'.$taskId, [
+            ->patchJson('/api/v1/tasks/'.$taskId.'?project_id='.$executorProject->id, [
                 'ai_model_id' => $editorModel->id,
                 'config_version' => 1,
             ])
@@ -671,17 +697,18 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $executor = $this->admin('form-executor', 'admin');
         $editor = $this->admin('form-editor', 'super_admin');
+        $project = $this->projectFor($executor);
         $executorModel = $this->model($executor, 'Executor Private Form Model', 'chat');
         $executorQualityModel = $this->model($executor, 'Executor Private Quality Model', 'chat');
         $this->model($editor, 'Editor Form Model', 'chat');
         Category::query()->create(['name' => 'Task form category', 'slug' => 'task-form-category']);
         $created = $this->actingWithToken($executor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $executorModel->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $executorModel->id))
             ->assertCreated();
         $taskId = (int) $created->json('data.id');
         Task::query()->whereKey($taskId)->update(['ai_quality_model_id' => $executorQualityModel->id]);
 
-        $response = $this->actingAs($editor, 'admin')
+        $response = $this->withSession(['geo_project_id' => $project->id])->actingAs($editor, 'admin')
             ->get(route('admin.tasks.edit', ['taskId' => $taskId]))
             ->assertOk();
 
@@ -707,7 +734,7 @@ class AdminAiModelEntryAccessTest extends TestCase
 
         $task = Task::query()->findOrFail($taskId);
         $taskForm = $response->viewData('taskForm');
-        $this->actingAs($editor, 'admin')
+        $this->withSession(['geo_project_id' => $project->id])->actingAs($editor, 'admin')
             ->put(route('admin.tasks.update', ['taskId' => $taskId]), [
                 'task_name' => 'Web governed rename',
                 'title_library_id' => $task->title_library_id,
@@ -737,13 +764,14 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $provider = $this->admin('provider', 'super_admin');
         $actor = $this->admin('actor', 'admin', $provider);
+        $project = $this->projectFor($actor);
         $peer = $this->admin('peer', 'admin');
         $personal = $this->model($actor, 'Personal Chat', 'chat', priority: 90);
         $shared = $this->model($provider, 'Shared Chat', 'chat', priority: 1);
         $this->model($peer, 'Peer Chat', 'chat');
         $this->model($actor, 'System Chat', 'chat', AiModel::ACCESS_SCOPE_SYSTEM_ONLY);
 
-        $this->actingAs($actor, 'admin')
+        $this->withSession(['geo_project_id' => $project->id])->actingAs($actor, 'admin')
             ->get(route('admin.tasks.create'))
             ->assertOk()
             ->assertViewHas('formOptions', function (array $options) use ($personal, $shared): bool {
@@ -771,24 +799,25 @@ class AdminAiModelEntryAccessTest extends TestCase
     public function test_article_title_and_fact_model_dropdowns_are_scoped_to_the_current_admin(): void
     {
         $actor = $this->admin('actor', 'admin');
+        $project = $this->projectFor($actor);
         $peer = $this->admin('peer', 'admin');
         $personal = $this->model($actor, 'Legacy Personal', null);
         $this->model($peer, 'Peer Chat', 'chat');
         $this->model($actor, 'System Chat', 'chat', AiModel::ACCESS_SCOPE_SYSTEM_ONLY);
-        $titleLibrary = TitleLibrary::query()->create(['name' => 'Scoped title library']);
-        $knowledgeBase = KnowledgeBase::query()->create(['name' => 'Scoped knowledge base', 'content' => 'Evidence']);
+        $titleLibrary = TitleLibrary::query()->create(['name' => 'Scoped title library', 'geo_project_id' => $project->id]);
+        $knowledgeBase = KnowledgeBase::query()->create(['name' => 'Scoped knowledge base', 'content' => 'Evidence', 'geo_project_id' => $project->id]);
 
-        $this->actingAs($actor, 'admin')
+        $this->withSession(['geo_project_id' => $project->id])->actingAs($actor, 'admin')
             ->get(route('admin.title-libraries.ai-generate', ['libraryId' => $titleLibrary->id]))
             ->assertOk()
             ->assertDontSee('legacy-personal')
             ->assertViewHas('aiModels', fn ($models): bool => $models->pluck('id')->all() === [$personal->id]);
-        $this->actingAs($actor, 'admin')
+        $this->withSession(['geo_project_id' => $project->id])->actingAs($actor, 'admin')
             ->get(route('admin.knowledge-bases.facts.index', ['knowledgeBaseId' => $knowledgeBase->id]))
             ->assertOk()
             ->assertDontSee('legacy-personal')
             ->assertViewHas('factGenerationModels', fn ($models): bool => $models->pluck('id')->all() === [$personal->id]);
-        $this->actingAs($actor, 'admin')
+        $this->withSession(['geo_project_id' => $project->id])->actingAs($actor, 'admin')
             ->get(route('admin.articles.create'))
             ->assertOk()
             ->assertDontSee('legacy-personal')
@@ -799,19 +828,20 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         Queue::fake();
         $actor = $this->admin('actor', 'admin');
+        $project = $this->projectFor($actor);
         $peer = $this->admin('peer', 'admin');
         $peerModel = $this->model($peer, 'Peer Chat', 'chat');
         $systemModel = $this->model($actor, 'System Chat', 'chat', AiModel::ACCESS_SCOPE_SYSTEM_ONLY);
-        $titleLibrary = TitleLibrary::query()->create(['name' => 'Scoped title library']);
-        $keywordLibrary = KeywordLibrary::query()->create(['name' => 'Scoped keyword library']);
-        $knowledgeBase = KnowledgeBase::query()->create(['name' => 'Scoped knowledge base', 'content' => 'Evidence']);
+        $titleLibrary = TitleLibrary::query()->create(['name' => 'Scoped title library', 'geo_project_id' => $project->id]);
+        $keywordLibrary = KeywordLibrary::query()->create(['name' => 'Scoped keyword library', 'geo_project_id' => $project->id]);
+        $knowledgeBase = KnowledgeBase::query()->create(['name' => 'Scoped knowledge base', 'content' => 'Evidence', 'geo_project_id' => $project->id]);
         $prompt = Prompt::query()->create([
             'name' => 'Scoped article prompt',
             'type' => 'content',
             'content' => 'Write an article.',
         ]);
 
-        $this->actingAs($actor, 'admin')
+        $this->withSession(['geo_project_id' => $project->id])->actingAs($actor, 'admin')
             ->post(route('admin.title-libraries.ai-generate.submit', ['libraryId' => $titleLibrary->id]), [
                 'keyword_library_id' => $keywordLibrary->id,
                 'ai_model_id' => $peerModel->id,
@@ -820,7 +850,7 @@ class AdminAiModelEntryAccessTest extends TestCase
             ])
             ->assertSessionHasErrors('ai_model_id');
         foreach ([$peerModel, $systemModel] as $forbiddenModel) {
-            $this->actingAs($actor, 'admin')
+            $this->withSession(['geo_project_id' => $project->id])->actingAs($actor, 'admin')
                 ->postJson(route('admin.knowledge-bases.fact-generation.store', ['knowledgeBaseId' => $knowledgeBase->id]), [
                     'mode' => 'initial',
                     'target_count' => 1,
@@ -830,9 +860,12 @@ class AdminAiModelEntryAccessTest extends TestCase
                 ->assertNotFound()
                 ->assertJsonPath('error.code', 'ai_model_not_accessible');
         }
-        $this->actingAs($actor, 'admin')
+        $taskModel = $this->model($actor, 'Scoped task model', 'chat');
+        $task = Task::query()->create($this->taskPayload((int) $taskModel->id) + ['geo_project_id' => $project->id]);
+        $this->withSession(['geo_project_id' => $project->id])->actingAs($actor, 'admin')
             ->postJson(route('admin.articles.editor.generate'), [
                 'title' => 'Scoped article',
+                'task_id' => $task->id,
                 'knowledge_base_id' => $knowledgeBase->id,
                 'prompt_id' => $prompt->id,
                 'ai_model_id' => $peerModel->id,
@@ -848,6 +881,7 @@ class AdminAiModelEntryAccessTest extends TestCase
     {
         $actor = $this->admin('actor', 'admin');
         $peer = $this->admin('peer', 'admin');
+        $project = $this->projectFor($actor);
         $peerModel = $this->model($peer, 'Peer Optimization', 'chat');
         $category = Category::query()->create(['name' => 'Scoped category', 'slug' => 'scoped-category']);
         $author = Author::query()->create(['name' => 'Scoped author']);
@@ -859,11 +893,12 @@ class AdminAiModelEntryAccessTest extends TestCase
             'review_status' => 'approved',
             'category_id' => $category->id,
             'author_id' => $author->id,
+            'geo_project_id' => $project->id,
         ]);
 
         $this->actingWithToken($actor, ['articles:publish'])
             ->withHeader('X-Idempotency-Key', 'scoped-optimization-'.$article->id)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/optimization", [
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/optimization?project_id={$project->id}", [
                 'strategy' => 'excellent_80',
                 'optimization_model_id' => $peerModel->id,
             ])
@@ -880,6 +915,7 @@ class AdminAiModelEntryAccessTest extends TestCase
         $executor = $this->admin('optimization-executor', 'admin');
         $operator = $this->admin('optimization-operator', 'super_admin');
         $peer = $this->admin('optimization-peer', 'admin');
+        $project = $this->projectFor($executor);
         $taskModel = $this->model($executor, 'Task Private Model', 'chat');
         $peerModel = $this->model($peer, 'Forged Peer Model', 'chat');
         $systemModel = $this->model(
@@ -889,7 +925,7 @@ class AdminAiModelEntryAccessTest extends TestCase
             AiModel::ACCESS_SCOPE_SYSTEM_ONLY,
         );
         $created = $this->actingWithToken($executor, ['tasks:write'])
-            ->postJson('/api/v1/tasks', $this->taskPayload((int) $taskModel->id))
+            ->postJson('/api/v1/tasks?project_id='.$project->id, $this->taskPayload((int) $taskModel->id))
             ->assertCreated();
         $category = Category::query()->create(['name' => 'Optimization category', 'slug' => 'optimization-category']);
         $author = Author::query()->create(['name' => 'Optimization author']);
@@ -901,11 +937,12 @@ class AdminAiModelEntryAccessTest extends TestCase
             'review_status' => 'approved',
             'category_id' => $category->id,
             'author_id' => $author->id,
+            'geo_project_id' => $project->id,
             'task_id' => (int) $created->json('data.id'),
         ]);
 
         foreach ([$peerModel, $systemModel] as $forgedModel) {
-            $this->actingAs($operator, 'admin')
+            $this->withSession(['geo_project_id' => $project->id])->actingAs($operator, 'admin')
                 ->postJson(route('admin.articles.ai-quality.optimization.store', ['articleId' => $article->id]), [
                     'request_key' => (string) Str::uuid(),
                     'strategy' => 'excellent_80',
@@ -916,7 +953,7 @@ class AdminAiModelEntryAccessTest extends TestCase
 
             $this->actingWithToken($operator, ['articles:publish'])
                 ->withHeader('X-Idempotency-Key', 'forged-optimization-'.$forgedModel->id)
-                ->postJson("/api/v1/articles/{$article->id}/ai-quality/optimization", [
+                ->postJson("/api/v1/articles/{$article->id}/ai-quality/optimization?project_id={$project->id}", [
                     'strategy' => 'excellent_80',
                     'optimization_model_id' => $forgedModel->id,
                 ])
@@ -1009,6 +1046,35 @@ class AdminAiModelEntryAccessTest extends TestCase
             'keyword' => 'ready',
             'used_count' => 0,
         ]);
+    }
+
+    private function projectFor(Admin $admin): GeoProject
+    {
+        $project = GeoProject::query()->create([
+            'name' => 'AI Model Access Project '.$admin->id,
+            'slug' => 'ai-model-access-'.$admin->id,
+            'brand_name' => 'AI Model Access',
+            'target_locales' => ['zh-CN'],
+            'target_domains' => [],
+            'status' => 'active',
+            'owner_admin_id' => $admin->id,
+        ]);
+        $channel = DistributionChannel::query()->create([
+            'name' => 'AI Model Access Site '.$admin->id,
+            'domain' => 'ai-model-access-'.$admin->id.'.example.test',
+            'endpoint_url' => 'https://ai-model-access-'.$admin->id.'.example.test',
+            'channel_type' => DistributionChannel::TYPE_HOSTED_SITE,
+            'front_mode' => 'rewrite',
+            'status' => DistributionChannel::STATUS_PAUSED,
+        ]);
+        HostedSiteProfile::query()->create([
+            'distribution_channel_id' => $channel->id,
+            'geo_project_id' => $project->id,
+            'hostname' => 'ai-model-access-'.$admin->id.'.example.test',
+            'root_domain' => 'example.test',
+        ]);
+
+        return $project;
     }
 
     /** @param list<string> $scopes */

@@ -154,7 +154,12 @@ class GeoApiScopeTest extends TestCase
 
     public function test_geo_scopes_are_limited_to_admin_roles(): void
     {
+        $this->assertTrue(\App\Services\Api\GeoApiScopePolicy::allows($this->owner, 'geo:observations:read'));
         $this->assertTrue(\App\Services\Api\GeoApiScopePolicy::allows($this->owner, 'geo:actions:write'));
+        $this->assertFalse(\App\Services\Api\GeoApiScopePolicy::allows($this->owner, 'geo:drafts:write'));
+
+        $superAdmin = $this->makeAdmin('geo_super_admin', 'super_admin');
+        $this->assertTrue(\App\Services\Api\GeoApiScopePolicy::allows($superAdmin, 'geo:drafts:write'));
 
         $editor = $this->makeAdmin('geo_editor', 'editor');
         $this->assertFalse(\App\Services\Api\GeoApiScopePolicy::allows($editor, 'geo:actions:write'));

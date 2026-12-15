@@ -18,11 +18,13 @@ use App\Services\GeoFlow\TaskLifecycleService;
 use App\Support\GeoFlow\AiQualityRetrievalMode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 class AdminArticleAiQualityTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
 
     public function test_quality_score_threshold_decision_and_blockers_are_visible(): void
     {
@@ -648,7 +650,7 @@ class AdminArticleAiQualityTest extends TestCase
 
         $token = $admin->createToken('quality-published-update', ['articles:write', 'articles:publish'])->plainTextToken;
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->patchJson("/api/v1/articles/{$article->id}", ['content' => 'API 尝试修改后的正文。'])
+            ->patchJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId(), ['content' => 'API 尝试修改后的正文。'])
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'article_ai_quality_stale');
 
@@ -763,7 +765,7 @@ class AdminArticleAiQualityTest extends TestCase
         $token = $admin->createToken('hosted-quality-override', ['articles:publish'])->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/override", [
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/override?project_id=".$this->geoProjectId(), [
                 'reason' => '已通过企业原始证明材料核对',
             ])
             ->assertForbidden()
@@ -779,7 +781,7 @@ class AdminArticleAiQualityTest extends TestCase
 
         $admin->forceFill(['role' => 'super_admin'])->save();
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/override", [
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/override?project_id=".$this->geoProjectId(), [
                 'reason' => '已通过企业原始证明材料核对',
             ])
             ->assertOk()
@@ -1068,7 +1070,7 @@ class AdminArticleAiQualityTest extends TestCase
 
         $token = $admin->createToken('quality-error-api', ['articles:publish'])->plainTextToken;
         $apiResponse = $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck", [
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck?project_id=".$this->geoProjectId(), [
                 'config_version' => (int) $article->fresh()->ai_quality_policy_version,
             ]);
 
@@ -1100,26 +1102,26 @@ class AdminArticleAiQualityTest extends TestCase
         ])->save();
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->getJson('/api/v1/articles?ai_quality_status=needs_review')
+            ->getJson('/api/v1/articles?project_id='.$this->geoProjectId().'&ai_quality_status=needs_review')
             ->assertOk()
             ->assertJsonPath('data.items.0.id', $article->id)
             ->assertJsonPath('data.items.0.ai_quality.decision', 'needs_review');
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->getJson("/api/v1/articles/{$article->id}")
+            ->getJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId())
             ->assertOk()
             ->assertJsonPath('data.ai_quality.check_id', $check->id)
             ->assertJsonPath('data.ai_quality.issues.0.code', 'data_mismatch');
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/override", [
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/override?project_id=".$this->geoProjectId(), [
                 'reason' => '已通过企业原始证明材料核对',
             ])
             ->assertOk()
             ->assertJsonPath('data.ai_quality.is_overridden', true);
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck", [
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck?project_id=".$this->geoProjectId(), [
                 'config_version' => (int) $article->fresh()->ai_quality_policy_version,
             ])
             ->assertOk()
@@ -1144,7 +1146,7 @@ class AdminArticleAiQualityTest extends TestCase
         $token = $admin->createToken('disabled-quality-override', ['articles:publish'])->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/override", [
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/override?project_id=".$this->geoProjectId(), [
                 'reason' => '历史页面提交人工放行',
             ])
             ->assertStatus(409)
@@ -1170,7 +1172,7 @@ class AdminArticleAiQualityTest extends TestCase
         $writeToken = $admin->createToken('quality-config-write', ['articles:write'])->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$writeToken)
-            ->patchJson("/api/v1/articles/{$article->id}", [
+            ->patchJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId(), [
                 'config_version' => 3,
                 'ai_quality_retrieval_mode_override' => 'knowledge_broad',
             ])
@@ -1183,7 +1185,7 @@ class AdminArticleAiQualityTest extends TestCase
         ])->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$publishToken)
-            ->patchJson("/api/v1/articles/{$article->id}", [
+            ->patchJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId(), [
                 'config_version' => 2,
                 'ai_quality_retrieval_mode_override' => 'knowledge_broad',
             ])
@@ -1192,7 +1194,7 @@ class AdminArticleAiQualityTest extends TestCase
             ->assertJsonPath('error.details.current_config_version', 3);
 
         $this->withHeader('Authorization', 'Bearer '.$publishToken)
-            ->patchJson("/api/v1/articles/{$article->id}", [
+            ->patchJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId(), [
                 'config_version' => 3,
                 'ai_quality_retrieval_mode_override' => 'knowledge_broad',
             ])
@@ -1216,7 +1218,7 @@ class AdminArticleAiQualityTest extends TestCase
         $token = $admin->createToken('quality-content-version', ['articles:write'])->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->patchJson("/api/v1/articles/{$article->id}", [
+            ->patchJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId(), [
                 'content' => '服务客户超过 1200 家。',
             ])
             ->assertOk()
@@ -1245,12 +1247,12 @@ class AdminArticleAiQualityTest extends TestCase
             'ai_quality_retrieval_mode_override' => 'knowledge_broad',
         ];
         $first = $this->withHeaders($headers)
-            ->patchJson("/api/v1/articles/{$article->id}", $payload)
+            ->patchJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId(), $payload)
             ->assertOk()
             ->assertJsonPath('data.ai_quality.config_version', 6)
             ->assertJsonPath('data.ai_quality.requested_retrieval_mode', 'knowledge_broad');
         $second = $this->withHeaders($headers)
-            ->patchJson("/api/v1/articles/{$article->id}", $payload)
+            ->patchJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId(), $payload)
             ->assertOk();
         $second->assertExactJson($first->json());
 
@@ -1276,7 +1278,7 @@ class AdminArticleAiQualityTest extends TestCase
 
         $writeToken = $admin->createToken('hosted-detach-write', ['articles:write'])->plainTextToken;
         $this->withHeader('Authorization', 'Bearer '.$writeToken)
-            ->patchJson("/api/v1/articles/{$article->id}", [
+            ->patchJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId(), [
                 'config_version' => $version,
                 'task_id' => null,
             ])
@@ -1289,7 +1291,7 @@ class AdminArticleAiQualityTest extends TestCase
             'articles:publish',
         ])->plainTextToken;
         $this->withHeader('Authorization', 'Bearer '.$publishToken)
-            ->patchJson("/api/v1/articles/{$article->id}", [
+            ->patchJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId(), [
                 'config_version' => $version,
                 'task_id' => null,
                 'ai_quality_retrieval_mode_override' => 'knowledge_broad',
@@ -1320,7 +1322,7 @@ class AdminArticleAiQualityTest extends TestCase
         ])->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->patchJson("/api/v1/articles/{$article->id}", [
+            ->patchJson("/api/v1/articles/{$article->id}?project_id=".$this->geoProjectId(), [
                 'config_version' => (int) $article->fresh()->ai_quality_policy_version,
                 'ai_quality_knowledge_base_ids' => [$other->id],
             ])
@@ -1338,18 +1340,18 @@ class AdminArticleAiQualityTest extends TestCase
         $token = $admin->createToken('quality-versioned-recheck', ['articles:publish'])->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck")
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck?project_id=".$this->geoProjectId())
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'article_ai_quality_config_version_required');
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck", ['config_version' => 4])
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck?project_id=".$this->geoProjectId(), ['config_version' => 4])
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'article_ai_quality_config_version_conflict')
             ->assertJsonPath('error.details.current_config_version', 5);
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck", ['config_version' => 5])
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck?project_id=".$this->geoProjectId(), ['config_version' => 5])
             ->assertOk()
             ->assertJsonPath('data.ai_quality.status', 'queued');
 
@@ -1368,10 +1370,10 @@ class AdminArticleAiQualityTest extends TestCase
         $payload = ['config_version' => (int) $article->fresh()->ai_quality_policy_version];
 
         $firstResponse = $this->withHeaders($headers)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck", $payload)
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck?project_id=".$this->geoProjectId(), $payload)
             ->assertOk();
         $this->withHeaders($headers)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck", $payload)
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck?project_id=".$this->geoProjectId(), $payload)
             ->assertOk()
             ->assertExactJson($firstResponse->json());
 
@@ -1379,7 +1381,7 @@ class AdminArticleAiQualityTest extends TestCase
         Admin::query()->whereKey($admin->id)->update(['updated_at' => now()->addMinute()]);
 
         $this->withHeaders($headers)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck", $payload)
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck?project_id=".$this->geoProjectId(), $payload)
             ->assertOk()
             ->assertExactJson($firstResponse->json());
 
@@ -1388,7 +1390,7 @@ class AdminArticleAiQualityTest extends TestCase
         ]);
 
         $this->withHeaders($headers)
-            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck", $payload)
+            ->postJson("/api/v1/articles/{$article->id}/ai-quality/recheck?project_id=".$this->geoProjectId(), $payload)
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'idempotency_conflict');
     }
@@ -1397,6 +1399,7 @@ class AdminArticleAiQualityTest extends TestCase
     {
         [$admin, $article] = $this->qualityArticle();
         [, $healthyArticle] = $this->qualityArticle();
+        $this->geoProjectFor($admin);
         $token = $admin->createToken('quality-failed-filter', ['articles:read'])->plainTextToken;
         $check = app(ArticleAiQualityInspectionService::class)->createOrReuse($article, dispatch: false);
         $check->forceFill([
@@ -1416,7 +1419,7 @@ class AdminArticleAiQualityTest extends TestCase
         ])->save();
 
         $this->withHeader('Authorization', 'Bearer '.$token)
-            ->getJson('/api/v1/articles?ai_quality_status=failed')
+            ->getJson('/api/v1/articles?project_id='.$this->geoProjectId().'&ai_quality_status=failed')
             ->assertOk()
             ->assertJsonPath('data.pagination.total', 1)
             ->assertJsonPath('data.items.0.id', $article->id)
@@ -1801,6 +1804,7 @@ class AdminArticleAiQualityTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->geoProjectFor($admin);
         $model = AiModel::query()->create([
             'name' => '质检模型 '.uniqid(),
             'version' => '1',

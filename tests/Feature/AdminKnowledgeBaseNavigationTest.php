@@ -9,10 +9,18 @@ use DOMDocument;
 use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class AdminKnowledgeBaseNavigationTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpWithGeoProjectContext();
+    }
 
     public function test_knowledge_base_pages_share_the_same_context_navigation(): void
     {
@@ -22,7 +30,8 @@ class AdminKnowledgeBaseNavigationTest extends TestCase
             'role' => 'super_admin',
             'status' => 'active',
         ]);
-        $knowledgeBase = KnowledgeBase::query()->create(['name' => '导航测试知识库']);
+        $this->geoProjectFor($admin);
+        $knowledgeBase = KnowledgeBase::query()->create(['name' => '导航测试知识库', 'geo_project_id' => $this->geoProjectId()]);
         $session = [Admin::AUTH_VERSION_SESSION_KEY => (int) $admin->auth_version];
 
         foreach ([
@@ -74,8 +83,9 @@ class AdminKnowledgeBaseNavigationTest extends TestCase
             'role' => 'super_admin',
             'status' => 'active',
         ]);
-        $knowledgeBase = KnowledgeBase::query()->create(['name' => '目标知识库']);
-        $otherBase = KnowledgeBase::query()->create(['name' => '其他知识库']);
+        $this->geoProjectFor($admin);
+        $knowledgeBase = KnowledgeBase::query()->create(['name' => '目标知识库', 'geo_project_id' => $this->geoProjectId()]);
+        $otherBase = KnowledgeBase::query()->create(['name' => '其他知识库', 'geo_project_id' => $this->geoProjectId()]);
 
         foreach (range(1, 31) as $index) {
             KnowledgeChunk::query()->create([

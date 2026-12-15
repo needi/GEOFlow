@@ -11,6 +11,7 @@ use App\Services\Api\ApiTokenService;
 use App\Services\Api\IdempotencyService;
 use App\Services\Api\ManagementOperationService;
 use App\Services\GeoFlow\TaskLifecycleService;
+use App\Support\GeoFlow\GeoProjectContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,8 @@ class TaskController extends BaseApiController
     public function index(Request $request, TaskLifecycleService $tasks): JsonResponse
     {
         $viewer = $this->executionAdmin($request);
+        $projectId = GeoProjectContext::apiProjectId($request, $viewer);
+        $request->attributes->set('geo_project_id', $projectId);
         $statusQuery = $request->query('status');
         $searchQuery = $request->query('search');
 
@@ -53,6 +56,8 @@ class TaskController extends BaseApiController
      */
     public function store(StoreTaskRequest $request, TaskLifecycleService $tasks, ApiTokenService $tokens): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
         $viewer = $this->executionAdmin($request);
         $data = $this->reviewBoundTaskData($request, $request->validated(), $tokens);
         $auth = $this->auth($request);
@@ -77,6 +82,8 @@ class TaskController extends BaseApiController
     public function show(Request $request, int $task, TaskLifecycleService $tasks): JsonResponse
     {
         $viewer = $this->executionAdmin($request);
+        $projectId = GeoProjectContext::apiProjectId($request, $viewer);
+        $request->attributes->set('geo_project_id', $projectId);
 
         return $this->success($request, $tasks->getTaskForApi(taskId: $task, viewer: $viewer));
     }
@@ -88,6 +95,8 @@ class TaskController extends BaseApiController
      */
     public function update(UpdateTaskRequest $request, int $task, TaskLifecycleService $tasks, ApiTokenService $tokens): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
         $viewer = $this->executionAdmin($request);
         $data = $this->reviewBoundTaskData($request, $request->validated(), $tokens, $task);
         $auth = $this->auth($request);
@@ -113,14 +122,17 @@ class TaskController extends BaseApiController
      */
     public function destroy(Request $request, int $task, TaskLifecycleService $tasks): JsonResponse
     {
-        $auth = $this->auth($request);
         $viewer = $this->executionAdmin($request);
+        $projectId = GeoProjectContext::apiProjectId($request, $viewer);
+        $request->attributes->set('geo_project_id', $projectId);
+        $auth = $this->auth($request);
 
-        return $this->success($request, $tasks->deleteTask(
+        return $this->success($request, $tasks->deleteTaskForApi(
             $task,
             $this->canManageHostedTask($viewer),
             $auth->auditAdminId,
             (int) ($auth->token['id'] ?? 0),
+            $viewer,
         ));
     }
 
@@ -185,11 +197,16 @@ class TaskController extends BaseApiController
         }
 
         $viewer = $this->executionAdmin($request);
+        $projectId = GeoProjectContext::apiProjectId($request, $viewer);
+        $request->attributes->set('geo_project_id', $projectId);
 
         return DB::transaction(function () use ($request, $task, $tasks, $tokens, $viewer): JsonResponse {
             $this->assertTaskExecutionScope($request, $task, $tokens);
             $body = $request->all();
-            $jobType = trim((string) ($body['job_type'] ?? (Task::query()->findOrFail($task)->content_type === 'topic' ? 'generate_topic' : 'generate_article')));
+            $taskRecord = Task::query()
+                ->where('geo_project_id', (int) request()->attributes->get('geo_project_id'))
+                ->findOrFail($task);
+            $jobType = trim((string) ($body['job_type'] ?? ($taskRecord->content_type === 'topic' ? 'generate_topic' : 'generate_article')));
 
             if ($request->hasHeader('X-Client-Request-Id')) {
                 $request->validate(['job_type' => ['sometimes', 'string', 'in:generate_article,generate_topic']]);
@@ -244,7 +261,10 @@ class TaskController extends BaseApiController
         if ($tokens->tokenHasScope($this->auth($request)->token, 'articles:publish')) {
             return;
         }
-        $task = Task::query()->useWritePdo()->lockForUpdate()->findOrFail($taskId);
+        $viewer = $this->executionAdmin($request);
+        $projectId = GeoProjectContext::apiProjectId($request, $viewer);
+        $task = Task::query()->where('geo_project_id', $projectId)->findOrFail($taskId);
+        $request->attributes->set('geo_project_id', $projectId);
         if ($task->requiresPublicationScope()) {
             throw new ApiException('forbidden', '该任务可以自动发布，需要 articles:publish scope', 403, [
                 'required_scope' => 'articles:publish',

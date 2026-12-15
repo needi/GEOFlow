@@ -28,6 +28,7 @@ use App\Services\Topics\TopicThemeCompatibility;
 use App\Services\Topics\TopicViewBuilder;
 use App\Support\Site\ArticlePermalinkPolicy;
 use App\Support\TopicAdminContext;
+use App\Support\GeoFlow\GeoProjectContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -45,8 +46,9 @@ final class TopicController extends Controller
     public function index(Request $request): View
     {
         $site = TopicAdminContext::site($request);
+        $project = GeoProjectContext::current($request);
         Gate::forUser(TopicAdminContext::actor())->authorize('viewAny', Topic::class);
-        $query = Topic::query()->where('site_key', $site)->with(['task', 'publicRevision.articles', 'pendingRevision']);
+        $query = Topic::query()->where('site_key', $site)->where('geo_project_id', $project->id)->with(['task', 'publicRevision.articles', 'pendingRevision']);
         $status = (string) $request->query('status', '');
         if ($status === 'trash') {
             $query->onlyTrashed();
@@ -86,12 +88,15 @@ final class TopicController extends Controller
 
         }
 
-        return view('admin.topics.index', TopicAdminContext::viewData($site) + compact('topics', 'states', 'status', 'topicDetails') + ['models' => $this->models->usableQuery(TopicAdminContext::actor())->get(['id', 'name']), 'topicTasks' => Task::query()->where('content_type', 'topic')->where('target_site_key', $site)->orderBy('name')->get(['id', 'name'])]);
+        return view('admin.topics.index', TopicAdminContext::viewData($site) + compact('topics', 'states', 'status', 'topicDetails') + ['models' => $this->models->usableQuery(TopicAdminContext::actor())->get(['id', 'name']), 'topicTasks' => Task::query()->where('geo_project_id', $project->id)->where('content_type', 'topic')->where('target_site_key', $site)->orderBy('name')->get(['id', 'name'])]);
     }
 
     public function create(Request $request): View
     {
-        return $this->editor(null, TopicAdminContext::site($request));
+        $site = TopicAdminContext::site($request);
+        GeoProjectContext::current($request);
+
+        return $this->editor(null, $site);
     }
 
     public function edit(Request $request, int $topic): View
@@ -116,11 +121,12 @@ final class TopicController extends Controller
     public function store(TopicEditorRequest $request): RedirectResponse
     {
         $site = TopicAdminContext::site($request);
+        $project = GeoProjectContext::current($request);
         $this->assertGenerationModel($request);
         if ($request->input('action') === 'publish') {
             return $this->saveAndPublish($request, null, $site);
         }
-        $topic = $this->topics->create($site, $request->payload(), TopicAdminContext::actor()->id);
+        $topic = $this->topics->create($site, $request->payload(), TopicAdminContext::actor()->id, (int) $project->id);
 
         return $this->afterSave($request, $topic, true);
     }
@@ -153,15 +159,16 @@ final class TopicController extends Controller
     private function saveAndPublish(TopicEditorRequest $request, ?Topic $topic, string $site): RedirectResponse
     {
         $actor = TopicAdminContext::actor();
+        $project = GeoProjectContext::current($request);
         $operation = Request::create($request->url(), 'POST', $request->except(['_token', '_method', 'request_key', 'list_return']));
         $operation->headers->set('X-Idempotency-Key', $request->string('request_key')->toString());
         $executed = false;
         try {
-            $response = IdempotencyService::executeJson($operation, 'admin.topics.save_publish:'.$actor->id, function () use ($request, $topic, $site, $actor, &$executed): JsonResponse {
+            $response = IdempotencyService::executeJson($operation, 'admin.topics.save_publish:'.$actor->id, function () use ($request, $topic, $site, $actor, $project, &$executed): JsonResponse {
                 $executed = true;
                 $saved = $topic
                     ? $this->topics->save($topic, $request->payload(), $request->integer('expected_version'))
-                    : $this->topics->create($site, $request->payload(), $actor->id);
+                    : $this->topics->create($site, $request->payload(), $actor->id, (int) $project->id);
                 Gate::forUser($actor)->authorize('publish', $saved);
                 try {
                     app(TopicThemeCompatibility::class)->ensure($site, $actor);
@@ -248,7 +255,8 @@ final class TopicController extends Controller
 
     public function action(Request $request, int $topic, string $action): RedirectResponse
     {
-        $model = Topic::withTrashed()->findOrFail($topic);
+        $project = GeoProjectContext::current($request);
+        $model = Topic::withTrashed()->where('geo_project_id', $project->id)->findOrFail($topic);
         TopicAdminContext::site($request, $model->site_key);
         Gate::forUser(TopicAdminContext::actor())->authorize(match ($action) {
             'trash' => 'delete','restore' => 'restore','approve' => 'approve',default => 'publish'
@@ -282,8 +290,16 @@ final class TopicController extends Controller
     public function bulk(Request $request): RedirectResponse
     {
         $site = TopicAdminContext::site($request);
+        $project = GeoProjectContext::current($request);
         $data = $request->validate(['topic_ids' => ['required', 'array', 'min:1', 'max:100'], 'topic_ids.*' => ['integer', 'distinct'], 'action' => ['required', 'in:publish,withdraw,trash,generate,retry_generation'], 'versions' => ['required', 'array'], 'request_id' => ['required', 'uuid'], 'model_id' => ['required_if:action,generate', 'nullable', 'integer', 'exists:ai_models,id'], 'rules' => ['nullable', 'string', 'max:5000'], 'target_count' => ['nullable', 'integer', 'between:2,24']]);
         if ($data['action'] === 'generate') {
+            // 其它项目的专题必须拦下（防跨项目写入）；不存在的 id 交给批次逐行记为失败，
+            // 这样一条失效选择不会让整批 404。
+            $foreignTopicExists = Topic::query()
+                ->whereIn('id', $data['topic_ids'])
+                ->where('geo_project_id', '!=', $project->id)
+                ->exists();
+            abort_if($foreignTopicExists, 404);
             $this->models->assertUsable(TopicAdminContext::actor(), AiModel::query()->findOrFail($data['model_id']));
             $rows = [];
             foreach ($data['topic_ids'] as $id) {
@@ -344,7 +360,8 @@ final class TopicController extends Controller
 
     public function history(Request $request, int $topic): View
     {
-        $model = Topic::withTrashed()->findOrFail($topic);
+        $project = GeoProjectContext::current($request);
+        $model = Topic::withTrashed()->where('geo_project_id', $project->id)->findOrFail($topic);
         TopicAdminContext::site($request, $model->site_key);
         Gate::forUser(TopicAdminContext::actor())->authorize('view', $model);
 
@@ -353,7 +370,8 @@ final class TopicController extends Controller
 
     public function revision(Request $request, int $topic, int $revision): Response
     {
-        $model = Topic::withTrashed()->findOrFail($topic);
+        $project = GeoProjectContext::current($request);
+        $model = Topic::withTrashed()->where('geo_project_id', $project->id)->findOrFail($topic);
         TopicAdminContext::site($request, $model->site_key);
         Gate::forUser(TopicAdminContext::actor())->authorize('view', $model);
         $rev = $model->revisions()->with('articles')->findOrFail($revision);
@@ -377,7 +395,8 @@ final class TopicController extends Controller
 
     private function topic(int $id, string $ability = 'view'): Topic
     {
-        $topic = Topic::query()->findOrFail($id);
+        $project = GeoProjectContext::current(request());
+        $topic = Topic::query()->where('geo_project_id', $project->id)->findOrFail($id);
         TopicAdminContext::site(request(), $topic->site_key);
         Gate::forUser(TopicAdminContext::actor())->authorize($ability, $topic);
 

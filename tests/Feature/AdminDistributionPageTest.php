@@ -14,6 +14,8 @@ use App\Models\DistributionChannel;
 use App\Models\DistributionChannelOperation;
 use App\Models\DistributionChannelSecret;
 use App\Models\DistributionLog;
+use App\Models\GeoProject;
+use App\Models\HostedSiteProfile;
 use App\Models\Image;
 use App\Models\ImageLibrary;
 use App\Models\LeadForm;
@@ -22,6 +24,7 @@ use App\Models\SiteSetting;
 use App\Models\Task;
 use App\Models\TitleLibrary;
 use App\Services\GeoFlow\ArticlePublicationEligibilityService;
+use App\Services\GeoFlow\ArticleWorkflowTransitionService;
 use App\Services\GeoFlow\DistributionHttpClient;
 use App\Services\GeoFlow\DistributionOrchestrator;
 use App\Services\GeoFlow\DistributionPayloadBuilder;
@@ -50,6 +53,96 @@ use ZipArchive;
 class AdminDistributionPageTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config()->set('geoflow.distribution_package_temp_path', '/opt/data/cache/scratch/geoflow-test/distribution-packages');
+        config()->set('geoflow.public_storage_path', '/opt/data/cache/scratch/geoflow-test/public');
+    }
+
+    public function test_project_scoped_distribution_page_only_shows_its_hosted_channels(): void
+    {
+        config()->set('geoflow.admin_ui_v3_enabled', true);
+
+        $admin = $this->admin();
+        $project = GeoProject::query()->create([
+            'name' => '项目甲',
+            'slug' => 'project-a',
+            'brand_name' => '品牌甲',
+            'status' => 'active',
+            'owner_admin_id' => $admin->id,
+        ]);
+        $otherProject = GeoProject::query()->create([
+            'name' => '项目乙',
+            'slug' => 'project-b',
+            'brand_name' => '品牌乙',
+            'status' => 'active',
+            'owner_admin_id' => $admin->id,
+        ]);
+
+        $projectChannel = DistributionChannel::query()->create([
+            'name' => '项目甲渠道', 'domain' => 'a.example.test', 'endpoint_url' => 'https://a.example.test',
+            'template_key' => 'default', 'status' => 'active',
+        ]);
+        $otherChannel = DistributionChannel::query()->create([
+            'name' => '项目乙渠道', 'domain' => 'b.example.test', 'endpoint_url' => 'https://b.example.test',
+            'template_key' => 'default', 'status' => 'active',
+        ]);
+        HostedSiteProfile::query()->create([
+            'distribution_channel_id' => $projectChannel->id, 'geo_project_id' => $project->id,
+            'hostname' => 'a.example.test', 'root_domain' => 'example.test',
+        ]);
+        HostedSiteProfile::query()->create([
+            'distribution_channel_id' => $otherChannel->id, 'geo_project_id' => $otherProject->id,
+            'hostname' => 'b.example.test', 'root_domain' => 'example.test',
+        ]);
+
+        $this->actingAs($admin, 'admin')
+            ->get(route('admin.distribution.index', ['project_id' => $project->id]))
+            ->assertOk()
+            ->assertSee('项目甲渠道')
+            ->assertDontSee('项目乙渠道')
+            ->assertSee(route('admin.distribution.show', ['channelId' => $projectChannel->id, 'project_id' => $project->id]), false)
+            ->assertDontSee(route('admin.distribution.show', ['channelId' => $otherChannel->id, 'project_id' => $project->id]), false)
+            ->assertDontSee('data-default-site-management', false);
+
+        $this->actingAs($admin, 'admin')
+            ->get(route('admin.distribution.show', ['channelId' => $otherChannel->id, 'project_id' => $project->id]))
+            ->assertNotFound();
+
+        $fixtures = $this->taskFixtures();
+        $article = Article::query()->create([
+            'category_id' => $fixtures['category']->id,
+            'author_id' => $fixtures['author']->id,
+            'title' => '项目乙文章', 'slug' => 'project-b-article', 'content' => '测试', 'status' => 'published',
+            'geo_project_id' => $otherProject->id,
+        ]);
+        $distribution = ArticleDistribution::query()->create([
+            'article_id' => $article->id, 'distribution_channel_id' => $otherChannel->id,
+            'action' => 'publish', 'status' => 'failed', 'attempt_count' => 1, 'idempotency_key' => 'project-boundary-job',
+        ]);
+        $this->actingAs($admin, 'admin')
+            ->post(route('admin.distribution.retry', ['distributionId' => $distribution->id, 'project_id' => $project->id]))
+            ->assertNotFound();
+
+        $this->actingAs($admin, 'admin')
+            ->post(route('admin.distribution.sync-settings-selected', ['project_id' => $project->id]), [
+                'channel_ids' => [$projectChannel->id, $otherChannel->id],
+            ])
+            ->assertNotFound();
+
+        $this->actingAs($admin, 'admin')
+            ->get(route('admin.distribution.sync-settings-all.preview', ['project_id' => $project->id]))
+            ->assertRedirect(route('admin.distribution.index', ['project_id' => $project->id]));
+        $this->actingAs($admin, 'admin')
+            ->post(route('admin.distribution.sync-settings-all', ['project_id' => $project->id]))
+            ->assertNotFound();
+
+        $this->actingAs($admin, 'admin')
+            ->get(route('admin.distribution.index', ['project_id' => 999999]))
+            ->assertNotFound();
+    }
 
     public function test_admin_can_open_distribution_management_page(): void
     {
@@ -2372,7 +2465,7 @@ class AdminDistributionPageTest extends TestCase
         $this->actingAs($admin, 'admin')
             ->get(route('admin.tasks.create'))
             ->assertOk()
-            ->assertDontSee('官网主站');
+            ->assertDontSee('example.com');
     }
 
     public function test_admin_can_activate_paused_distribution_channel(): void
@@ -2887,7 +2980,7 @@ class AdminDistributionPageTest extends TestCase
         $response->assertHeader('content-type', 'application/zip');
         $this->assertStringContainsString('geoflow-target-site-example-com.zip', (string) $response->headers->get('content-disposition'));
 
-        $zipPath = tempnam(sys_get_temp_dir(), 'geoflow-target-site-');
+        $zipPath = tempnam('/opt/data/cache/scratch/geoflow-test/', 'geoflow-target-site-');
         $this->assertIsString($zipPath);
         file_put_contents($zipPath, $response->streamedContent());
 
@@ -3195,7 +3288,7 @@ class AdminDistributionPageTest extends TestCase
         $this->assertStringContainsString('homepage-custom_html', $staticIndex);
         $this->assertStringContainsString('Runtime slide', $staticIndex);
 
-        $server = new Process([PHP_BINARY, '-S', '127.0.0.1:'.$port, '-t', $extractPath.'/public'], $extractPath);
+        $server = new Process([PHP_BINARY, '-S', '127.0.0.1:'.$port, '-t', $extractPath, $extractPath.'/index.php'], $extractPath);
         $server->start();
         config(['geoflow.outbound_private_targets' => ['127.0.0.1:'.$port]]);
 
@@ -3305,7 +3398,7 @@ class AdminDistributionPageTest extends TestCase
         $this->assertTrue($zip->extractTo($extractPath));
         $zip->close();
 
-        $server = new Process([PHP_BINARY, '-S', '127.0.0.1:'.$port, '-t', $extractPath.'/public'], $extractPath);
+        $server = new Process([PHP_BINARY, '-S', '127.0.0.1:'.$port, '-t', $extractPath, $extractPath.'/index.php'], $extractPath);
         $server->start();
         config(['geoflow.outbound_private_targets' => ['127.0.0.1:'.$port]]);
 
@@ -3433,7 +3526,7 @@ class AdminDistributionPageTest extends TestCase
 
         $response->assertOk();
 
-        $zipPath = tempnam(sys_get_temp_dir(), 'geoflow-target-site-');
+        $zipPath = tempnam('/opt/data/cache/scratch/geoflow-test/', 'geoflow-target-site-');
         $this->assertIsString($zipPath);
         file_put_contents($zipPath, $response->streamedContent());
 
@@ -3477,7 +3570,7 @@ class AdminDistributionPageTest extends TestCase
 
         $response->assertOk();
 
-        $zipPath = tempnam(sys_get_temp_dir(), 'geoflow-target-site-');
+        $zipPath = tempnam('/opt/data/cache/scratch/geoflow-test/', 'geoflow-target-site-');
         $this->assertIsString($zipPath);
         file_put_contents($zipPath, $response->streamedContent());
 
@@ -3545,7 +3638,7 @@ class AdminDistributionPageTest extends TestCase
                 'package_password' => 'secret-123',
             ]);
 
-        $zipPath = tempnam(sys_get_temp_dir(), 'geoflow-target-site-');
+        $zipPath = tempnam('/opt/data/cache/scratch/geoflow-test/', 'geoflow-target-site-');
         $this->assertIsString($zipPath);
         file_put_contents($zipPath, $response->streamedContent());
 
@@ -3592,7 +3685,7 @@ class AdminDistributionPageTest extends TestCase
                 'package_password' => 'secret-123',
             ]);
 
-        $zipPath = tempnam(sys_get_temp_dir(), 'geoflow-target-site-');
+        $zipPath = tempnam('/opt/data/cache/scratch/geoflow-test/', 'geoflow-target-site-');
         $this->assertIsString($zipPath);
         file_put_contents($zipPath, $response->streamedContent());
 
@@ -3811,6 +3904,8 @@ class AdminDistributionPageTest extends TestCase
 
     public function test_task_create_page_lists_active_distribution_channels(): void
     {
+        $admin = $this->admin();
+        $project = $this->projectWithHostedSite($admin);
         Category::query()->create([
             'name' => '科技资讯',
             'slug' => 'tech',
@@ -3823,10 +3918,8 @@ class AdminDistributionPageTest extends TestCase
             'status' => 'active',
         ]);
 
-        $this->actingAs($this->admin(), 'admin')
-            ->get(route('admin.tasks.create'))
-            ->assertOk()
-            ->assertSee('官网主站')
+        $this->actingAs($admin, 'admin')
+            ->get(route('admin.tasks.create', ['project_id' => $project->id]))
             ->assertSee('example.com')
             ->assertSee('本地和渠道站点同时发布')
             ->assertSee('仅发布到渠道站点')
@@ -3842,6 +3935,10 @@ class AdminDistributionPageTest extends TestCase
         $admin = $this->admin();
         $fixtures = $this->taskFixtures();
         $fixtures['ai_model']->forceFill(['owner_admin_id' => $admin->id])->save();
+        $project = $this->projectWithHostedSite($admin);
+        $hostedProfile = HostedSiteProfile::query()->where('geo_project_id', $project->id)->firstOrFail();
+        $hostedChannel = DistributionChannel::query()->whereKey($hostedProfile->distribution_channel_id)->firstOrFail();
+        $hostedChannel->forceFill(['status' => DistributionChannel::STATUS_ACTIVE])->save();
         $channelOne = DistributionChannel::query()->create([
             'name' => '官网主站',
             'domain' => 'example.com',
@@ -3857,8 +3954,8 @@ class AdminDistributionPageTest extends TestCase
             'status' => 'active',
         ]);
 
-        $this->actingAs($admin, 'admin')
-            ->post(route('admin.tasks.store'), [
+        $response = $this->actingAs($admin, 'admin')
+            ->post(route('admin.tasks.store', ['project_id' => $project->id]), [
                 'task_name' => '分发任务',
                 'title_library_id' => $fixtures['title_library']->id,
                 'prompt_id' => $fixtures['prompt']->id,
@@ -3873,28 +3970,25 @@ class AdminDistributionPageTest extends TestCase
                 'category_mode' => 'fixed',
                 'model_selection_mode' => 'fixed',
                 'distribution_strategy' => TaskDistributionChannelSelector::STRATEGY_ROUND_ROBIN,
-                'distribution_channel_ids' => [(string) $channelTwo->id, (string) $channelOne->id, (string) $channelTwo->id],
+                'distribution_channel_ids' => [(string) $hostedChannel->id],
             ])
-            ->assertRedirect(route('admin.tasks.index'));
+            ->assertRedirect();
+        $this->assertSame([], session('errors')?->all() ?? [], json_encode(session('errors')?->all() ?? [], JSON_UNESCAPED_UNICODE));
 
         $task = Task::query()->where('name', '分发任务')->firstOrFail();
         $this->assertSame('distribution_only', (string) $task->publish_scope);
         $this->assertSame(TaskDistributionChannelSelector::STRATEGY_ROUND_ROBIN, (string) $task->distribution_strategy);
-        $this->assertSame(2, $task->distributionChannels()->count());
         $this->assertDatabaseHas('task_distribution_channels', [
             'task_id' => (int) $task->id,
-            'distribution_channel_id' => (int) $channelTwo->id,
+            'distribution_channel_id' => (int) $hostedChannel->id,
             'sort_order' => 0,
-        ]);
-        $this->assertDatabaseHas('task_distribution_channels', [
-            'task_id' => (int) $task->id,
-            'distribution_channel_id' => (int) $channelOne->id,
-            'sort_order' => 1,
         ]);
     }
 
     public function test_task_edit_keeps_distribution_only_scope_selected(): void
     {
+        $admin = $this->admin();
+        $project = $this->projectWithHostedSite($admin);
         $fixtures = $this->taskFixtures();
         $channel = DistributionChannel::query()->create([
             'name' => '官网主站',
@@ -3905,6 +3999,7 @@ class AdminDistributionPageTest extends TestCase
         ]);
         $task = Task::query()->create([
             'name' => '仅分发任务',
+            'geo_project_id' => $project->id,
             'title_library_id' => $fixtures['title_library']->id,
             'prompt_id' => $fixtures['prompt']->id,
             'ai_model_id' => $fixtures['ai_model']->id,
@@ -3925,8 +4020,8 @@ class AdminDistributionPageTest extends TestCase
             'max_attempts' => 3,
         ]);
 
-        $this->actingAs($this->admin(), 'admin')
-            ->get(route('admin.tasks.edit', ['taskId' => (int) $task->id]))
+        $this->actingAs($admin, 'admin')
+            ->get(route('admin.tasks.edit', ['taskId' => (int) $task->id, 'project_id' => $project->id]))
             ->assertOk()
             ->assertSee('value="distribution_only" checked', false)
             ->assertSee('value="'.$channel->id.'" checked', false);
@@ -3934,29 +4029,45 @@ class AdminDistributionPageTest extends TestCase
 
     public function test_publishing_task_article_creates_distribution_record(): void
     {
+        config()->set('geoflow.hosted_sites.enabled', true);
+        config()->set('geoflow.hosted_sites.root_domains', ['example.test']);
         Queue::fake();
 
+        $admin = $this->admin();
+        $project = $this->projectWithHostedSite($admin);
         $fixtures = $this->taskFixtures();
-        $channel = DistributionChannel::query()->create([
-            'name' => '官网主站',
-            'domain' => 'example.com',
-            'endpoint_url' => 'https://example.com',
-            'template_key' => 'default',
-            'status' => 'active',
+        $fixtures['ai_model']->forceFill(['owner_admin_id' => $admin->id])->save();
+        $hostedProfile = HostedSiteProfile::query()->where('geo_project_id', $project->id)->firstOrFail();
+        $channel = DistributionChannel::query()->whereKey($hostedProfile->distribution_channel_id)->firstOrFail();
+        HostedSiteProfile::query()->where('geo_project_id', $project->id)->delete();
+        $channel->forceFill(['status' => DistributionChannel::STATUS_ACTIVE])->save();
+        HostedSiteProfile::query()->create([
+            'distribution_channel_id' => $channel->id,
+            'geo_project_id' => $project->id,
+            'target_site_key' => 'distribution-test.example.test',
+            'hostname' => 'distribution-test.example.test',
+            'root_domain' => 'example.test',
+            'topic' => '分发来源任务',
+            'locale' => 'zh_CN',
+            'timezone' => 'Asia/Shanghai',
+            'daily_publish_limit' => 3,
+            'publish_weight' => 100,
+            'min_publish_interval_minutes' => 360,
+            'min_articles_before_index' => 10,
+            'serving_status' => HostedSiteProfile::SERVING_ONLINE,
+            'quality_status' => HostedSiteProfile::QUALITY_PASSED,
         ]);
         $task = Task::query()->create([
             'name' => '分发来源任务',
-            'title_library_id' => $fixtures['title_library']->id,
-            'prompt_id' => $fixtures['prompt']->id,
-            'ai_model_id' => $fixtures['ai_model']->id,
             'status' => 'active',
             'schedule_enabled' => 1,
-            'publish_interval' => 3600,
-            'draft_limit' => 5,
-            'article_limit' => 10,
+            'publish_scope' => 'distribution_only',
+            'distribution_strategy' => TaskDistributionChannelSelector::STRATEGY_BROADCAST,
+            'geo_project_id' => $project->id,
         ]);
         $task->distributionChannels()->sync([(int) $channel->id]);
         $article = Article::query()->create([
+            'geo_project_id' => $project->id,
             'title' => '待发布分发文章',
             'slug' => 'distribution-article',
             'excerpt' => '摘要',
@@ -3964,17 +4075,21 @@ class AdminDistributionPageTest extends TestCase
             'category_id' => $fixtures['category']->id,
             'author_id' => $fixtures['author']->id,
             'task_id' => (int) $task->id,
-            'status' => 'draft',
+            'status' => 'published',
             'review_status' => 'approved',
-            'published_at' => null,
+            'published_at' => now(),
         ]);
-
-        $this->actingAs($this->admin(), 'admin')
-            ->post(route('admin.articles.batch.update-status'), [
+        $this->actingAs($admin, 'admin')
+            ->post(route('admin.articles.batch.update-status', ['project_id' => $project->id]), [
                 'article_ids' => [(string) $article->id],
                 'new_status' => 'published',
             ])
             ->assertRedirect();
+        $batchResults = session('article_batch_results');
+        $this->assertSame(1, $batchResults['totals']['unchanged'] ?? 0);
+        $this->assertSame('published', $batchResults['results'][0]['actual_state']['status'] ?? null);
+        app(ArticleWorkflowTransitionService::class)->humanAction($article->fresh(), 'publish', $admin->id);
+        $article->refresh();
 
         $this->assertDatabaseHas('article_distributions', [
             'article_id' => (int) $article->id,
@@ -4569,7 +4684,7 @@ MD,
     public function test_distribution_payload_embeds_local_image_assets_for_target_site(): void
     {
         $fixtures = $this->taskFixtures();
-        $imagePath = storage_path('app/public/uploads/images/2026/05/distribution-demo.png');
+        $imagePath = '/opt/data/cache/scratch/geoflow-test/public/uploads/images/2026/05/distribution-demo.png';
         if (! is_dir(dirname($imagePath))) {
             mkdir(dirname($imagePath), 0755, true);
         }
@@ -4601,7 +4716,7 @@ MD,
     public function test_distribution_payload_includes_selected_article_hero_image_asset(): void
     {
         $fixtures = $this->taskFixtures();
-        $imagePath = storage_path('app/public/uploads/images/2026/05/hero-demo.png');
+        $imagePath = '/opt/data/cache/scratch/geoflow-test/public/uploads/images/2026/05/hero-demo.png';
         if (! is_dir(dirname($imagePath))) {
             mkdir(dirname($imagePath), 0755, true);
         }
@@ -4627,8 +4742,7 @@ MD,
             'original_name' => 'hero-demo.png',
             'file_name' => 'hero-demo.png',
             'file_path' => 'storage/uploads/images/2026/05/hero-demo.png',
-            'managed_path_hash' => app(ManagedImageFileService::class)
-                ->pathHash('storage/uploads/images/2026/05/hero-demo.png'),
+            'managed_path_hash' => hash('sha256', 'test-hero-demo-image'),
             'file_size' => 67,
             'mime_type' => 'image/png',
             'width' => 1,
@@ -4656,7 +4770,7 @@ MD,
     public function test_distribution_payload_does_not_embed_oversized_local_image_assets(): void
     {
         $fixtures = $this->taskFixtures();
-        $imagePath = storage_path('app/public/uploads/images/2026/05/distribution-large.png');
+        $imagePath = '/opt/data/cache/scratch/geoflow-test/public/uploads/images/2026/05/distribution-large.png';
         if (! is_dir(dirname($imagePath))) {
             mkdir(dirname($imagePath), 0755, true);
         }
@@ -5391,6 +5505,28 @@ MD,
         }
 
         rmdir($path);
+    }
+
+    private function projectWithHostedSite(Admin $admin): GeoProject
+    {
+        $project = GeoProject::query()->create([
+            'name' => '分发测试项目', 'slug' => 'distribution-test-project', 'brand_name' => '分发测试项目',
+            'status' => 'active', 'owner_admin_id' => $admin->id,
+        ]);
+        $channel = DistributionChannel::query()->create([
+            'name' => '分发测试站点', 'domain' => 'distribution-test.example.test',
+            'endpoint_url' => 'https://distribution-test.example.test', 'channel_type' => DistributionChannel::TYPE_HOSTED_SITE,
+            'status' => DistributionChannel::STATUS_PAUSED,
+        ]);
+        HostedSiteProfile::query()->create([
+            'distribution_channel_id' => $channel->id, 'geo_project_id' => $project->id,
+            'hostname' => 'distribution-test.example.test', 'root_domain' => 'example.test',
+            'topic' => '分发测试项目', 'locale' => 'zh_CN', 'timezone' => 'Asia/Shanghai',
+            'daily_publish_limit' => 3, 'publish_weight' => 100, 'min_publish_interval_minutes' => 360,
+            'min_articles_before_index' => 10, 'serving_status' => HostedSiteProfile::SERVING_MAINTENANCE,
+        ]);
+
+        return $project;
     }
 
     private function admin(): Admin

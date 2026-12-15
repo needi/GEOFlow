@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Schema;
 
 final class GeoOperationsSchema
 {
-    public const VERSION = 9;
+    public const VERSION = 10;
 
     /** v2：给 GEO 项目、AI 可见度主题、竞品补 owner_admin_id（账号级隔离）。 */
     public const OWNERSHIP_TABLES = ['geo_projects', 'ai_visibility_topics', 'ai_visibility_competitors'];
@@ -33,6 +33,7 @@ final class GeoOperationsSchema
         $this->ensureProjectCompetitorColumn();
         $this->createApiAuditTable();
         $this->createCrawlLogTables();
+        $this->createBrandDiagnosisTable();
 
         DB::table('geo_schema_versions')->updateOrInsert(['version' => 1], ['installed_at' => now()]);
         DB::table('geo_schema_versions')->updateOrInsert(['version' => 2], ['installed_at' => now()]);
@@ -181,6 +182,45 @@ final class GeoOperationsSchema
 
         Schema::table('geo_projects', function (Blueprint $table): void {
             $table->json('competitor_brands')->nullable();
+        });
+    }
+
+    /**
+     * v10：品牌 GEO 诊断报告（四阶段流水线产物 + 客户分享 token）。
+     * 新增独立表，不改既有 GEO 表。
+     */
+    private function createBrandDiagnosisTable(): void
+    {
+        if (Schema::hasTable('geo_brand_diagnoses')) {
+            return;
+        }
+
+        Schema::create('geo_brand_diagnoses', function (Blueprint $table): void {
+            $table->id();
+            $table->string('public_token', 40)->unique();
+            $table->string('brand_name', 120);
+            $table->string('product_type', 160);
+            $table->string('company_name', 160)->nullable();
+            $table->string('website', 255)->nullable();
+            $table->string('language', 12)->default('zh-CN');
+            $table->json('platforms')->nullable();
+            $table->json('competitor_brands')->nullable();
+            $table->foreignId('model_id')->nullable();
+            $table->string('status', 16)->default('pending');
+            $table->string('current_stage', 24)->nullable();
+            $table->unsignedTinyInteger('progress')->default(0);
+            $table->json('stage_payloads')->nullable();
+            $table->json('report')->nullable();
+            $table->unsignedSmallInteger('score')->nullable();
+            $table->string('level', 8)->nullable();
+            $table->text('error')->nullable();
+            $table->foreignId('created_by')->nullable();
+            $table->timestamp('started_at')->nullable();
+            $table->timestamp('finished_at')->nullable();
+            $table->timestamps();
+
+            $table->index(['status', 'created_at']);
+            $table->index(['created_by', 'created_at']);
         });
     }
 

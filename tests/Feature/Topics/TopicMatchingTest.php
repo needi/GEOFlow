@@ -16,9 +16,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class TopicMatchingTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     public function test_scanning_reaches_articles_beyond_two_hundred_without_per_article_queries(): void

@@ -3,6 +3,9 @@
 return [
     'geo_projects' => 'GEO 项目',
     'geo_project_detail' => 'GEO 项目详情',
+    'brand_diagnosis' => '品牌诊断报告',
+    'brand_diagnosis_create' => '新建品牌诊断',
+    'brand_diagnosis_detail' => '品牌诊断详情',
     'topics' => '专题列表',
     'topic_create' => '新建专题',
     'topic_articles' => '选择专题文章',

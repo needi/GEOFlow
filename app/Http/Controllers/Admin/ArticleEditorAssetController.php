@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Article;
+use App\Support\GeoFlow\GeoProjectContext;
 use App\Models\ArticleImage;
 use App\Models\Image;
 use App\Models\ImageLibrary;
@@ -23,6 +24,7 @@ class ArticleEditorAssetController extends Controller
 
     public function exportWeChatHtml(Request $request, WeChatArticleHtmlExporter $exporter): JsonResponse
     {
+        GeoProjectContext::current($request);
         $payload = $request->validate([
             'content' => ['required', 'string', 'max:1000000'],
         ], [
@@ -45,7 +47,11 @@ class ArticleEditorAssetController extends Controller
 
     public function uploadImage(Request $request, int $articleId): JsonResponse
     {
-        $article = Article::query()->whereKey($articleId)->firstOrFail();
+        $project = GeoProjectContext::current($request);
+        $article = Article::query()
+            ->where('geo_project_id', $project->id)
+            ->whereKey($articleId)
+            ->firstOrFail();
 
         $payload = $request->validate([
             'image' => [

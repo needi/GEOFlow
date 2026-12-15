@@ -15,9 +15,12 @@ use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\KnowledgeDocumentFixtures;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class KnowledgeDocumentImportTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     /** @return array<string, array{string,string,string}> */

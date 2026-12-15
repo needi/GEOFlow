@@ -9,6 +9,8 @@ use App\Models\ArticleDistribution;
 use App\Models\Author;
 use App\Models\Category;
 use App\Models\DistributionChannel;
+use App\Models\GeoProject;
+use App\Models\HostedSiteProfile;
 use App\Models\ImageLibrary;
 use App\Models\KnowledgeBase;
 use App\Models\Prompt;
@@ -41,7 +43,7 @@ class AdminTasksPageTest extends TestCase
     public function test_topic_task_limit_and_execution_copy_follow_its_content_type(): void
     {
         $admin = $this->createTaskFormAdmin('topic_task_copy_admin');
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Topic completion task', 'status' => 'active', 'schedule_enabled' => 1,
             'content_type' => 'topic', 'target_site_key' => 'primary', 'topic_limit' => 1, 'created_count' => 1,
         ]);
@@ -84,6 +86,7 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->useTaskProject($admin);
 
         $this->actingAs($admin, 'admin')
             ->get(route('admin.tasks.index', ['keyword' => 'demo', 'status' => 'active']))
@@ -150,7 +153,7 @@ class AdminTasksPageTest extends TestCase
     {
         $this->ensureWorkerHeartbeatTable();
         $admin = $this->createTaskFormAdmin('tasks_monitoring_overview_admin');
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Monitoring Overview Task',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -207,7 +210,7 @@ class AdminTasksPageTest extends TestCase
     {
         $this->ensureWorkerHeartbeatTable();
         $admin = $this->createTaskFormAdmin('tasks_monitoring_pagination_admin');
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Monitoring Pagination Task',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -266,7 +269,7 @@ class AdminTasksPageTest extends TestCase
     {
         $this->ensureWorkerHeartbeatTable();
         $admin = $this->createTaskFormAdmin('tasks_monitoring_plain_language_admin');
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Plain Language Task',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -349,7 +352,7 @@ class AdminTasksPageTest extends TestCase
     {
         $this->ensureWorkerHeartbeatTable();
         $admin = $this->createTaskFormAdmin('tasks_monitoring_edge_cases_admin');
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Monitoring Edge Task',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -412,6 +415,7 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->useTaskProject($admin);
         Category::query()->create([
             'name' => '任务分类',
             'slug' => 'task-create-ai-quality-category',
@@ -457,11 +461,12 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->useTaskProject($admin);
         Category::query()->create([
             'name' => '任务分类',
             'slug' => 'task-form-layout-category',
         ]);
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Layout Task',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -495,6 +500,7 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->useTaskProject($admin);
         Category::query()->create([
             'name' => '任务分类',
             'slug' => 'task-distribution-scope-category',
@@ -537,6 +543,7 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->useTaskProject($admin);
         Category::query()->create([
             'name' => '任务分类',
             'slug' => 'task-distribution-channel-collapse-category',
@@ -574,6 +581,7 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->useTaskProject($admin);
         $aiModel = AiModel::query()->create([
             'name' => '测试模型',
             'api_key' => app(ApiKeyCrypto::class)->encrypt('test-key'),
@@ -751,7 +759,7 @@ class AdminTasksPageTest extends TestCase
             ->assertRedirect(route('admin.tasks.create'))
             ->assertSessionHasErrors('distribution_channel_ids');
 
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Existing hosted task',
             'status' => 'paused',
             'publish_scope' => 'distribution_only',
@@ -800,7 +808,7 @@ class AdminTasksPageTest extends TestCase
             preg_match_all('/<label[^>]*data-knowledge-base-card[^>]*data-knowledge-base-collapsed="true"/', (string) $response->getContent())
         );
 
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => '已选后排知识库任务',
             'title_library_id' => $dependencies['title_library']->id,
             'prompt_id' => $dependencies['prompt']->id,
@@ -834,7 +842,7 @@ class AdminTasksPageTest extends TestCase
         $dependencies = $this->createTaskFormDependencies($admin);
         $knowledgeBases = $this->createKnowledgeBases(3);
 
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => '待编辑知识库任务',
             'title_library_id' => $dependencies['title_library']->id,
             'prompt_id' => $dependencies['prompt']->id,
@@ -931,7 +939,7 @@ class AdminTasksPageTest extends TestCase
             'endpoint_url' => 'https://stale-task-channel.example.com',
             'status' => 'active',
         ]);
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => '待并发保护任务',
             'title_library_id' => $dependencies['title_library']->id,
             'prompt_id' => $dependencies['prompt']->id,
@@ -993,8 +1001,9 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->useTaskProject($admin);
 
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Filtered Task',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -1019,8 +1028,9 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->useTaskProject($admin);
 
-        $activeTask = Task::query()->create([
+        $activeTask = $this->makeTask([
             'name' => 'Active Task',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -1028,7 +1038,7 @@ class AdminTasksPageTest extends TestCase
             'draft_limit' => 5,
             'article_limit' => 10,
         ]);
-        $pausedTask = Task::query()->create([
+        $pausedTask = $this->makeTask([
             'name' => 'Paused Task',
             'status' => 'paused',
             'schedule_enabled' => 0,
@@ -1052,7 +1062,7 @@ class AdminTasksPageTest extends TestCase
     {
         $admin = $this->createTaskFormAdmin('tasks_lifecycle_dialog_admin');
         $taskName = "Lifecycle Dialog Task\nwith 'quotes' and <markup>";
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => $taskName,
             'status' => 'paused',
             'schedule_enabled' => 0,
@@ -1090,7 +1100,7 @@ class AdminTasksPageTest extends TestCase
     public function test_task_stop_succeeds_while_optimization_tables_are_pending_migration(): void
     {
         $admin = $this->createTaskFormAdmin('tasks_stop_schema_rollout_admin');
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Schema rollout stop task',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -1122,7 +1132,7 @@ class AdminTasksPageTest extends TestCase
     public function test_task_batch_failure_does_not_expose_database_details(): void
     {
         $admin = $this->createTaskFormAdmin('tasks_stop_error_redaction_admin');
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Redacted stop failure task',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -1172,7 +1182,8 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
-        $task = Task::query()->create([
+        $this->useTaskProject($admin);
+        $task = $this->makeTask([
             'name' => 'Distribution Failure Task',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -1230,8 +1241,9 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->useTaskProject($admin);
 
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Delete Task Without Legacy Queue',
             'status' => 'paused',
             'schedule_enabled' => 0,
@@ -1296,7 +1308,7 @@ class AdminTasksPageTest extends TestCase
             'slug' => 'restore-task-category',
         ]);
         $author = Author::query()->create(['name' => 'Restore task author']);
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Task ready to restore',
             'status' => 'active',
             'schedule_enabled' => 1,
@@ -1364,7 +1376,7 @@ class AdminTasksPageTest extends TestCase
     public function test_task_restore_rejects_an_expired_trash_entry_even_before_pruning_runs(): void
     {
         $admin = $this->createTaskFormAdmin('tasks_restore_expired_admin');
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Expired restore task',
             'status' => 'paused',
             'schedule_enabled' => 0,
@@ -1402,7 +1414,7 @@ class AdminTasksPageTest extends TestCase
     public function test_stale_restore_form_cannot_undo_a_newer_task_deletion(): void
     {
         $admin = $this->createTaskFormAdmin('tasks_restore_stale_form_admin');
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Task deleted twice',
             'status' => 'paused',
             'schedule_enabled' => 0,
@@ -1454,7 +1466,7 @@ class AdminTasksPageTest extends TestCase
             'channel_type' => DistributionChannel::TYPE_HOSTED_SITE,
             'status' => DistributionChannel::STATUS_ACTIVE,
         ]);
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Protected hosted task in trash',
             'status' => 'paused',
             'schedule_enabled' => 0,
@@ -1524,7 +1536,7 @@ class AdminTasksPageTest extends TestCase
     public function test_task_delete_terminalizes_queued_and_in_flight_distributions(): void
     {
         $admin = $this->createTaskFormAdmin('tasks_delete_distribution_admin');
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Delete task with distributions',
             'status' => 'paused',
             'schedule_enabled' => 0,
@@ -1578,18 +1590,18 @@ class AdminTasksPageTest extends TestCase
     {
         $this->travelTo('2026-08-27 12:00:00.123456');
         $admin = $this->createTaskFormAdmin('tasks_trash_pagination_admin');
-        $deletedAfterSnapshot = Task::query()->create([
+        $deletedAfterSnapshot = $this->makeTask([
             'name' => 'trash-lower-id-after-snapshot-unique',
             'status' => 'paused',
         ]);
-        $first = Task::query()->create(['name' => 'trash-first-oldest-unique', 'status' => 'paused']);
+        $first = $this->makeTask(['name' => 'trash-first-oldest-unique', 'status' => 'paused']);
         $first->delete();
 
         for ($index = 0; $index < 49; $index++) {
-            Task::query()->create(['name' => 'trash-middle-'.$index, 'status' => 'paused'])->delete();
+            $this->makeTask(['name' => 'trash-middle-'.$index, 'status' => 'paused'])->delete();
         }
 
-        $last = Task::query()->create(['name' => 'trash-newest-unique', 'status' => 'paused']);
+        $last = $this->makeTask(['name' => 'trash-newest-unique', 'status' => 'paused']);
         $last->delete();
 
         $firstPage = $this->actingAs($admin, 'admin')
@@ -1636,7 +1648,7 @@ class AdminTasksPageTest extends TestCase
     public function test_malformed_task_trash_query_falls_back_without_hiding_active_tasks(): void
     {
         $admin = $this->createTaskFormAdmin('tasks_trash_query_guard_admin');
-        Task::query()->create([
+        $this->makeTask([
             'name' => 'Visible task after malformed trash query',
             'status' => 'paused',
         ]);
@@ -1658,7 +1670,7 @@ class AdminTasksPageTest extends TestCase
         $knowledgeBase = $knowledgeBases->firstOrFail();
         $secondaryKnowledgeBase = $knowledgeBases->last();
         $author = Author::query()->create(['name' => '任务回收站作者']);
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Material reference retained in task trash',
             'title_library_id' => $dependencies['title_library']->id,
             'image_library_id' => $imageLibrary->id,
@@ -1711,10 +1723,10 @@ class AdminTasksPageTest extends TestCase
         $this->travelTo('2026-08-27 12:00:00');
         $admin = $this->createTaskFormAdmin('tasks_trash_retention_admin');
 
-        $recent = Task::query()->create(['name' => 'Recent trashed task', 'status' => 'paused']);
-        $atBoundary = Task::query()->create(['name' => 'Boundary trashed task', 'status' => 'paused']);
-        $expired = Task::query()->create(['name' => 'Expired trashed task', 'status' => 'paused']);
-        $active = Task::query()->create(['name' => 'Active retained task', 'status' => 'paused']);
+        $recent = $this->makeTask(['name' => 'Recent trashed task', 'status' => 'paused']);
+        $atBoundary = $this->makeTask(['name' => 'Boundary trashed task', 'status' => 'paused']);
+        $expired = $this->makeTask(['name' => 'Expired trashed task', 'status' => 'paused']);
+        $active = $this->makeTask(['name' => 'Active retained task', 'status' => 'paused']);
 
         $recent->delete();
         $atBoundary->delete();
@@ -1750,7 +1762,7 @@ class AdminTasksPageTest extends TestCase
 
     public function test_task_delete_rolls_back_when_trash_history_cannot_be_created(): void
     {
-        $task = Task::query()->create(['name' => 'Trash history invariant task', 'status' => 'paused']);
+        $task = $this->makeTask(['name' => 'Trash history invariant task', 'status' => 'paused']);
         DB::table('task_trash_entries')->insert([
             'task_id' => $task->id,
             'sequence' => 1,
@@ -1770,7 +1782,7 @@ class AdminTasksPageTest extends TestCase
 
     public function test_restored_task_is_not_pruned_from_stale_trash_history(): void
     {
-        $task = Task::query()->create(['name' => 'Restored retention task', 'status' => 'paused']);
+        $task = $this->makeTask(['name' => 'Restored retention task', 'status' => 'paused']);
         $task->delete();
         Task::onlyTrashed()->whereKey($task->id)->update(['deleted_at' => now()->subDays(91)]);
         DB::table('task_trash_entries')->where('task_id', $task->id)->update(['deleted_at' => now()->subDays(91)]);
@@ -1790,7 +1802,7 @@ class AdminTasksPageTest extends TestCase
         config()->set('geoflow.admin_ui_v3_enabled', true);
 
         $admin = $this->createTaskFormAdmin('tasks_delete_dialog_admin');
-        Task::query()->create([
+        $this->makeTask([
             'name' => 'Dialog Preview Task',
             'status' => 'paused',
             'schedule_enabled' => 0,
@@ -1821,7 +1833,7 @@ class AdminTasksPageTest extends TestCase
         config()->set('geoflow.admin_ui_v3_enabled', true);
 
         $admin = $this->createTaskFormAdmin('tasks_action_spacing_admin');
-        Task::query()->create([
+        $this->makeTask([
             'name' => 'Action Spacing Task',
             'status' => 'paused',
             'schedule_enabled' => 0,
@@ -1847,7 +1859,7 @@ class AdminTasksPageTest extends TestCase
         $deps = $this->createTaskFormDependencies($admin);
         $kb = KnowledgeBase::query()->create(['name' => 'Review KB', 'content' => 'Service period one year.']);
         $qualityPrompt = Prompt::query()->where('system_key', 'article_quality.cn_ads_knowledge.v1')->value('id');
-        $task = Task::query()->create(['name' => 'Config review task', 'title_library_id' => $deps['title_library']->id, 'prompt_id' => $deps['prompt']->id, 'ai_model_id' => $deps['ai_model']->id, 'fixed_category_id' => $deps['category']->id, 'category_mode' => 'fixed', 'model_selection_mode' => 'fixed', 'need_review' => false, 'status' => 'paused', 'publish_scope' => 'local_only', 'publish_interval' => 900, 'ai_quality_enabled' => true, 'ai_quality_prompt_id' => $qualityPrompt, 'knowledge_base_id' => $kb->id, 'ai_quality_retrieval_mode' => 'knowledge_broad', 'ai_quality_pass_score' => 85, 'ai_quality_manual_override_min_score' => 70]);
+        $task = $this->makeTask(['name' => 'Config review task', 'title_library_id' => $deps['title_library']->id, 'prompt_id' => $deps['prompt']->id, 'ai_model_id' => $deps['ai_model']->id, 'fixed_category_id' => $deps['category']->id, 'category_mode' => 'fixed', 'model_selection_mode' => 'fixed', 'need_review' => false, 'status' => 'paused', 'publish_scope' => 'local_only', 'publish_interval' => 900, 'ai_quality_enabled' => true, 'ai_quality_prompt_id' => $qualityPrompt, 'knowledge_base_id' => $kb->id, 'ai_quality_retrieval_mode' => 'knowledge_broad', 'ai_quality_pass_score' => 85, 'ai_quality_manual_override_min_score' => 70]);
         $task->knowledgeBases()->sync([$kb->id => ['sort_order' => 0]]);
         $payload = $this->validTaskPayload($deps, ['task_name' => $task->name, 'need_review' => '1', 'ai_quality_enabled' => '1', 'ai_quality_prompt_id' => $qualityPrompt, 'ai_quality_retrieval_mode' => 'knowledge_broad', 'knowledge_base_ids' => [$kb->id], 'ai_quality_pass_score' => 85, 'ai_quality_manual_override_min_score' => 70, 'config_version' => 1, 'task_revision' => app(DistributionOrchestrator::class)->taskRevision($task)]);
         $this->actingAs($admin, 'admin')->put(route('admin.tasks.update', $task->id), $payload)->assertSessionHasNoErrors();
@@ -1879,9 +1891,13 @@ class AdminTasksPageTest extends TestCase
         });
     }
 
+    private ?int $taskProjectId = null;
+
+    private static int $taskProjectSequence = 0;
+
     private function createTaskFormAdmin(string $username): Admin
     {
-        return Admin::query()->create([
+        $admin = Admin::query()->create([
             'username' => $username,
             'password' => 'secret-123',
             'email' => $username.'@example.com',
@@ -1889,6 +1905,43 @@ class AdminTasksPageTest extends TestCase
             'role' => 'admin',
             'status' => 'active',
         ]);
+        $this->useTaskProject($admin);
+
+        return $admin;
+    }
+
+    private function makeTask(array $attributes): Task
+    {
+        if ($this->taskProjectId === null) {
+            $this->useTaskProject($this->createTaskFormAdmin('tasks_page_fixture_admin'));
+        }
+
+        return Task::query()->create(['geo_project_id' => $this->taskProjectId] + $attributes);
+    }
+
+    private function useTaskProject(Admin $admin): GeoProject
+    {
+        self::$taskProjectSequence++;
+        $suffix = self::$taskProjectSequence;
+        $project = GeoProject::query()->create([
+            'name' => '任务页测试项目'.$suffix, 'slug' => 'tasks-page-project-'.$suffix, 'brand_name' => '任务页测试项目',
+            'status' => 'active', 'owner_admin_id' => $admin->id,
+        ]);
+        $hostname = 'tasks-page-'.$suffix.'.example.test';
+        $channel = DistributionChannel::query()->create([
+            'name' => '任务页测试站点'.$suffix, 'domain' => $hostname,
+            'endpoint_url' => 'https://'.$hostname,
+            'channel_type' => DistributionChannel::TYPE_HOSTED_SITE,
+            'status' => DistributionChannel::STATUS_PAUSED,
+        ]);
+        HostedSiteProfile::query()->create([
+            'distribution_channel_id' => $channel->id, 'geo_project_id' => $project->id,
+            'hostname' => $hostname, 'root_domain' => 'example.test',
+        ]);
+        $this->taskProjectId = (int) $project->id;
+        $this->withSession(['geo_project_id' => $project->id]);
+
+        return $project;
     }
 
     /**
@@ -1940,6 +1993,7 @@ class AdminTasksPageTest extends TestCase
                 'file_type' => 'markdown',
                 'word_count' => 12,
                 'character_count' => 12,
+                'geo_project_id' => $this->taskProjectId,
             ]));
         }
 
@@ -1949,7 +2003,7 @@ class AdminTasksPageTest extends TestCase
     /** @return array{Task, Article} */
     private function createPublishedTaskArticle(string $suffix): array
     {
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => 'Publish scope task '.$suffix,
             'status' => 'paused',
             'schedule_enabled' => 0,
@@ -1983,7 +2037,7 @@ class AdminTasksPageTest extends TestCase
     {
         $admin = $this->createTaskFormAdmin('task_configuration_preservation_admin');
         $dependencies = $this->createTaskFormDependencies($admin);
-        $task = Task::query()->create([
+        $task = $this->makeTask([
             'name' => '保留配置任务',
             'title_library_id' => $dependencies['title_library']->id,
             'prompt_id' => $dependencies['prompt']->id,
@@ -2025,6 +2079,7 @@ class AdminTasksPageTest extends TestCase
     {
         $admin = $this->createTaskFormAdmin('task_compatible_policy_admin');
         $dependencies = $this->createTaskFormDependencies($admin);
+        request()->headers->set('X-Geo-Project-Id', (string) $this->taskProjectId);
         foreach ([null, true, false] as $review) {
             $input = [
                 'name' => 'API policy '.var_export($review, true),

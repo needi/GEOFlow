@@ -8,6 +8,7 @@ use App\Models\KnowledgeBase;
 use App\Models\KnowledgeMediaAsset;
 use App\Services\AiWorkspace\SystemKnowledgeMediaManager;
 use App\Support\AdminActivityLogger;
+use App\Support\GeoFlow\GeoProjectContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -17,7 +18,7 @@ final class KnowledgeBaseMediaController extends Controller
     public function store(Request $request, int $knowledgeBaseId, SystemKnowledgeMediaManager $media): RedirectResponse
     {
         $admin = $this->admin($request);
-        $knowledgeBase = KnowledgeBase::query()->with('systemBinding')->findOrFail($knowledgeBaseId);
+        $knowledgeBase = $this->projectKnowledgeBase($request, $knowledgeBaseId);
         $payload = $this->validatePayload($request, true);
 
         try {
@@ -42,7 +43,7 @@ final class KnowledgeBaseMediaController extends Controller
         SystemKnowledgeMediaManager $media,
     ): RedirectResponse {
         $admin = $this->admin($request);
-        $mediaAsset = KnowledgeMediaAsset::query()->findOrFail($mediaAsset);
+        $mediaAsset = KnowledgeMediaAsset::query()->where('knowledge_base_id', $knowledgeBaseId)->findOrFail($mediaAsset);
         $this->assertBelongsTo($mediaAsset, $knowledgeBaseId);
         $payload = $this->validatePayload($request, false);
 
@@ -66,9 +67,9 @@ final class KnowledgeBaseMediaController extends Controller
         SystemKnowledgeMediaManager $media,
     ): RedirectResponse {
         $admin = $this->admin($request);
-        $mediaAsset = KnowledgeMediaAsset::query()->findOrFail($mediaAsset);
+        $mediaAsset = KnowledgeMediaAsset::query()->where('knowledge_base_id', $knowledgeBaseId)->findOrFail($mediaAsset);
         $this->assertBelongsTo($mediaAsset, $knowledgeBaseId);
-        $knowledgeBase = KnowledgeBase::query()->with('systemBinding')->findOrFail($knowledgeBaseId);
+        $knowledgeBase = $this->projectKnowledgeBase($request, $knowledgeBaseId);
         $payload = $this->validatePayload($request, true, $mediaAsset);
         $payload['asset_key'] = (string) $mediaAsset->asset_key;
         $payload['locale'] = (string) $mediaAsset->locale;
@@ -95,7 +96,7 @@ final class KnowledgeBaseMediaController extends Controller
         SystemKnowledgeMediaManager $media,
     ): RedirectResponse {
         $admin = $this->admin($request);
-        $mediaAsset = KnowledgeMediaAsset::query()->findOrFail($mediaAsset);
+        $mediaAsset = KnowledgeMediaAsset::query()->where('knowledge_base_id', $knowledgeBaseId)->findOrFail($mediaAsset);
         $this->assertBelongsTo($mediaAsset, $knowledgeBaseId);
         $active = $request->boolean('active');
 
@@ -153,6 +154,12 @@ final class KnowledgeBaseMediaController extends Controller
         abort_unless($admin instanceof Admin && $admin->canManageProtectedWorkflows(), 403);
 
         return $admin;
+    }
+
+    private function projectKnowledgeBase(Request $request, int $id): KnowledgeBase
+    {
+        $project = GeoProjectContext::current($request);
+        return KnowledgeBase::query()->with('systemBinding')->where('geo_project_id', $project->id)->findOrFail($id);
     }
 
     private function assertBelongsTo(KnowledgeMediaAsset $asset, int $knowledgeBaseId): void

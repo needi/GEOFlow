@@ -12,11 +12,19 @@ use App\Services\GeoFlow\AiQualityRetrievalReadinessService;
 use App\Support\GeoFlow\AiQualityRetrievalMode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 class AiQualityRetrievalReadinessServiceTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpWithGeoProjectContext();
+    }
 
     public function test_normal_risk_unreviewed_sources_allow_score_based_release(): void
     {

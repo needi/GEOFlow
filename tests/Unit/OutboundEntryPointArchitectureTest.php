@@ -72,12 +72,16 @@ class OutboundEntryPointArchitectureTest extends TestCase
         $entryPoints = [];
 
         foreach (File::allFiles(app_path()) as $file) {
-            if ($file->getExtension() !== 'php' || ! str_contains($file->getContents(), 'Http::')) {
+            if ($file->getExtension() !== 'php') {
+                continue;
+            }
+            $source = $file->getContents();
+            if (! str_contains($source, 'Http::') && ! str_contains($source, 'SafeOutboundHttpClient')) {
                 continue;
             }
 
             $entryPoints[] = $file->getRealPath();
-            $this->assertStringContainsString('SafeOutbound', $file->getContents(), $file->getRealPath());
+            $this->assertStringContainsString('SafeOutbound', $source, $file->getRealPath());
         }
 
         $this->assertNotEmpty($entryPoints);

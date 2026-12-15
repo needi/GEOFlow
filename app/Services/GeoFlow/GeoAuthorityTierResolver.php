@@ -42,7 +42,7 @@ final class GeoAuthorityTierResolver
     /** @return array{tier:string,basis:string,evidence:string,host:string} */
     public function resolve(string $domainOrUrl, ?GeoProject $project = null): array
     {
-        $host = $this->host($domainOrUrl);
+        $host = $this->normalizeHost($domainOrUrl);
         $targets = $this->projectTargets($project);
 
         return $this->resolveHost($host, $targets);
@@ -57,7 +57,7 @@ final class GeoAuthorityTierResolver
         $targets = $this->projectTargets($project);
         $result = [];
         foreach ($domainsOrUrls as $value) {
-            $result[$value] = $this->resolveHost($this->host((string) $value), $targets);
+            $result[$value] = $this->resolveHost($this->normalizeHost((string) $value), $targets);
         }
 
         return $result;
@@ -134,7 +134,7 @@ final class GeoAuthorityTierResolver
         }
 
         $targets = [];
-        foreach ($project->sourceTargets()->get() as $target) {
+        foreach ($project->sourceTargets()->where('is_active', true)->get() as $target) {
             if (! $target instanceof GeoSourceTarget) {
                 continue;
             }
@@ -142,13 +142,13 @@ final class GeoAuthorityTierResolver
             if (! in_array($tier, [self::TIER_HIGH, self::TIER_MEDIUM, self::TIER_LOW], true)) {
                 continue;
             }
-            $targets[$this->host((string) $target->domain)] = $tier;
+            $targets[$this->normalizeHost((string) $target->domain)] = $tier;
         }
 
         return $targets;
     }
 
-    private function host(string $value): string
+    public function normalizeHost(string $value): string
     {
         $value = strtolower(trim($value));
         if ($value === '') {

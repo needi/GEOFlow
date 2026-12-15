@@ -42,9 +42,12 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Ai\Events\PromptingAgent;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class TopicExecutionTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     public function test_missing_content_retains_a_linked_editable_draft_without_calling_ai(): void

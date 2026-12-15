@@ -54,6 +54,7 @@ final class HostedSiteLifecycleService
             ]);
             HostedSiteProfile::query()->create([
                 'distribution_channel_id' => (int) $channel->id,
+                'geo_project_id' => isset($payload['geo_project_id']) ? (int) $payload['geo_project_id'] : null,
                 'hostname' => $hostname,
                 'root_domain' => $rootDomain,
                 'topic' => (string) $payload['topic'],

@@ -10,6 +10,7 @@ use App\Models\ArticleDistribution;
 use App\Models\Author;
 use App\Models\Category;
 use App\Models\DistributionChannel;
+use App\Models\GeoProject;
 use App\Models\HostedSiteAllocationRequest;
 use App\Models\HostedSiteArticleAssignment;
 use App\Models\HostedSiteProfile;
@@ -536,7 +537,16 @@ class HostedSiteDistributionFlowTest extends TestCase
         $secondDistribution = ArticleDistribution::query()->where('article_id', $secondArticle->id)->firstOrFail();
         $publisher->publish($secondDistribution, []);
         $originalFingerprint = (string) $secondAssignment?->fresh()->content_fingerprint;
-
+        $project = GeoProject::query()->create([
+            'name' => 'Hosted fingerprint project',
+            'slug' => 'hosted-fingerprint-project',
+            'brand_name' => 'Hosted fingerprint project',
+            'status' => 'active',
+        ]);
+        $firstArticle->task->forceFill(['geo_project_id' => $project->id])->save();
+        $firstArticle->forceFill(['geo_project_id' => $project->id])->save();
+        $secondArticle->forceFill(['geo_project_id' => $project->id])->save();
+        $profile->forceFill(['geo_project_id' => $project->id])->save();
         $admin = Admin::query()->create([
             'username' => 'hosted-fingerprint-admin',
             'password' => 'secret-123',
@@ -546,6 +556,7 @@ class HostedSiteDistributionFlowTest extends TestCase
             'status' => 'active',
         ]);
         $this->actingAs($admin, 'admin')
+            ->withSession(['geo_project_id' => $project->id])
             ->from(route('admin.articles.edit', ['articleId' => $secondArticle->id]))
             ->put(route('admin.articles.update', ['articleId' => $secondArticle->id]), [
                 'title' => $firstArticle->title,

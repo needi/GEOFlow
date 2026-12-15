@@ -14,6 +14,7 @@ use App\Services\GeoFlow\KnowledgeFacts\KnowledgeFactEditor;
 use App\Services\GeoFlow\KnowledgeFacts\KnowledgeFactLibraryPresenter;
 use App\Services\GeoFlow\KnowledgeFacts\KnowledgeFactPublisher;
 use App\Support\AdminWeb;
+use App\Support\GeoFlow\GeoProjectContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,7 +28,8 @@ class KnowledgeFactController extends Controller
         KnowledgeFactLibraryPresenter $presenter,
         AdminAiModelAccessResolver $modelAccessResolver,
     ): View {
-        $knowledgeBase = KnowledgeBase::query()->with(['systemBinding', 'factLibrary.activeRevision'])->findOrFail($knowledgeBaseId);
+        $project = GeoProjectContext::current(request());
+        $knowledgeBase = KnowledgeBase::query()->with(['systemBinding', 'factLibrary.activeRevision'])->where('geo_project_id', $project->id)->findOrFail($knowledgeBaseId);
         $library = $knowledgeBase->factLibrary()->firstOrCreate([]);
         $status = trim((string) $request->query('status', ''));
         $search = trim((string) $request->query('q', ''));
@@ -189,7 +191,8 @@ class KnowledgeFactController extends Controller
 
     private function library(int $knowledgeBaseId): KnowledgeFactLibrary
     {
-        $knowledgeBase = KnowledgeBase::query()->whereKey($knowledgeBaseId)->firstOrFail();
+        $project = GeoProjectContext::current(request());
+        $knowledgeBase = KnowledgeBase::query()->where('geo_project_id', $project->id)->whereKey($knowledgeBaseId)->firstOrFail();
 
         return $knowledgeBase->factLibrary()->firstOrCreate([]);
     }

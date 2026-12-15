@@ -20,9 +20,12 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use ZipArchive;
+use Tests\Support\WithGeoProjectContext;
 
 class AdminArticleMarkdownExportTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     private string $exportRoot;
@@ -492,6 +495,7 @@ class AdminArticleMarkdownExportTest extends TestCase
         $author = Author::query()->create(['name' => Str::headline($key).' Author']);
         $prefix = $key.'-'.Str::lower(Str::random(10));
         $timestamp = now();
+        $projectId = $this->geoProjectId();
 
         foreach (array_chunk(range(1, $count), 100) as $numbers) {
             DB::table('articles')->insert(array_map(static fn (int $number): array => [
@@ -502,6 +506,7 @@ class AdminArticleMarkdownExportTest extends TestCase
                 'author_id' => $author->id,
                 'status' => 'draft',
                 'review_status' => 'pending',
+                'geo_project_id' => $projectId,
                 'created_at' => $timestamp,
                 'updated_at' => $timestamp,
             ], $numbers));

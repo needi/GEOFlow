@@ -1197,6 +1197,7 @@
                                     id="article-create-assistant"
                                     class="mb-4 overflow-hidden rounded-xl border border-gray-200 bg-gray-50/80 shadow-sm"
                                     data-titles-url="{{ \App\Support\AdminWeb::routePath('admin.articles.editor.titles') }}"
+                                    data-task-id="{{ (int) ($formData['task_id'] ?? request()->query('task_id', 0)) }}"
                                     data-generate-url="{{ \App\Support\AdminWeb::routePath('admin.articles.editor.generate') }}"
                                 >
                                     <div class="flex items-start gap-3 px-4 py-4">

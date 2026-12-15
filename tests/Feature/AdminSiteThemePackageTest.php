@@ -24,20 +24,22 @@ class AdminSiteThemePackageTest extends TestCase
     {
         parent::setUp();
         Storage::fake('local');
-        Schema::create('admin_activity_logs', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('admin_id')->nullable();
-            $table->string('admin_username', 50);
-            $table->string('admin_role', 20)->default('admin');
-            $table->string('action', 120);
-            $table->string('request_method', 10)->default('POST');
-            $table->string('page')->default('');
-            $table->string('target_type', 50)->default('');
-            $table->unsignedBigInteger('target_id')->nullable();
-            $table->string('ip_address', 64)->default('');
-            $table->text('details')->default('');
-            $table->timestamp('created_at')->nullable();
-        });
+        if (! Schema::hasTable('admin_activity_logs')) {
+            Schema::create('admin_activity_logs', function (Blueprint $table): void {
+                $table->id();
+                $table->foreignId('admin_id')->nullable();
+                $table->string('admin_username', 50);
+                $table->string('admin_role', 20)->default('admin');
+                $table->string('action', 120);
+                $table->string('request_method', 10)->default('POST');
+                $table->string('page')->default('');
+                $table->string('target_type', 50)->default('');
+                $table->unsignedBigInteger('target_id')->nullable();
+                $table->string('ip_address', 64)->default('');
+                $table->text('details')->default('');
+                $table->timestamp('created_at')->nullable();
+            });
+        }
         $this->withoutMiddleware(ValidateCsrfToken::class);
     }
 

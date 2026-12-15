@@ -477,7 +477,20 @@ final class AdminAiWorkspaceExecutionIdentityTest extends TestCase
     {
         Queue::fake();
         $admin = $this->admin('workspace-persisted-plan-race', 'super_admin');
-        $this->model($admin, 'workspace-persisted-plan-race-model');
+        $model = $this->model($admin, 'workspace-persisted-plan-race-model');
+        $model->forceFill([
+            'ai_workspace_readiness_status' => 'verified',
+            'ai_workspace_readiness_checked_at' => now(),
+            'ai_workspace_readiness_expires_at' => now()->addHour(),
+            'ai_workspace_structured_output_status' => 'verified',
+            'ai_workspace_structured_output_verified_at' => now(),
+        ])->save();
+        AdminAiSetting::query()->forceCreate([
+            'admin_id' => $admin->id,
+            'default_chat_model_id' => $model->id,
+            'updated_by_admin_id' => $admin->id,
+        ]);
+        app(AiWorkspaceModelReadiness::class)->status($admin);
         AdminHelpAssistant::fake([
             json_encode([
                 'mode' => 'workflow',
@@ -505,7 +518,7 @@ final class AdminAiWorkspaceExecutionIdentityTest extends TestCase
         $run = app(AiWorkspaceCoordinator::class)->createRun(
             $admin,
             app(AiConversationRepository::class)->create($admin),
-            '请生成一份运营日报。',
+            '请汇总最近运营指标并输出一份正式简报。',
         );
         $modelCompletions = 0;
         $revoked = false;
@@ -525,6 +538,7 @@ final class AdminAiWorkspaceExecutionIdentityTest extends TestCase
 
         app(AiWorkspaceCoordinator::class)->resolveRun((string) $run->id, (string) Str::uuid7());
 
+        self::assertSame(2, $modelCompletions);
         self::assertTrue($revoked);
         self::assertSame('failed', $run->fresh()->state);
         self::assertSame('authorization_revoked', $run->fresh()->failure_code);
@@ -532,6 +546,7 @@ final class AdminAiWorkspaceExecutionIdentityTest extends TestCase
         self::assertCount(2, $events);
         self::assertSame(AiModelUsageEvent::STATUS_SUCCEEDED, $events[0]->status);
         self::assertSame(AiModelUsageEvent::STATUS_REVOKED, $events[1]->status);
+        self::assertSame('ai_config_access_revoked', $events[1]->error_code);
     }
 
     public function test_fallback_model_is_registered_before_outbound_and_blocks_update_and_delete(): void

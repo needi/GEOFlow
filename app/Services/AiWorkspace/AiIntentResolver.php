@@ -32,7 +32,7 @@ final readonly class AiIntentResolver
         ?callable $onModelComplete = null,
         ?callable $onModelFailure = null,
     ): AiIntentResolution {
-        if ($this->isTaskCountQuestion($prompt)) {
+        if ($this->isTaskCountQuestion($prompt) || $this->prefersDeterministicReport($prompt)) {
             return $this->fromRules($prompt);
         }
 
@@ -54,6 +54,13 @@ final readonly class AiIntentResolver
                     }
                 }
 
+                if ($resolution->mode === 'answer' && $this->prefersDeterministicReport($prompt)) {
+                    $rulesResolution = $this->fromRules($prompt);
+                    if ($rulesResolution->mode === 'workflow') {
+                        return $rulesResolution;
+                    }
+                }
+
                 return $resolution;
             } catch (Throwable $exception) {
                 if (is_array($modelCompletion) && $modelCompletion[2] instanceof AiWorkspaceModelUsageDelivery) {
@@ -72,6 +79,26 @@ final readonly class AiIntentResolver
         }
 
         return $this->fromRules($prompt);
+    }
+
+    /**
+     * 日报/周报是只读、零成本的确定性能力：明确要求“生成”时先用规则解析，
+     * 避免模型把它判成普通问答；带“怎么/如何/入口”等疑问词时仍走问答。
+     */
+    private function prefersDeterministicReport(string $prompt): bool
+    {
+        $normalized = mb_strtolower(trim($prompt), 'UTF-8');
+        if (preg_match('/怎么|如何|入口|在哪|是什么|为什么|介绍|说明|文档|帮助/iu', $normalized) === 1) {
+            return false;
+        }
+
+        foreach (['日报', '周报', 'daily report', 'weekly report', '今日运营', '今天数据'] as $needle) {
+            if (str_contains($normalized, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function resolveRulesOnly(string $prompt): AiIntentResolution

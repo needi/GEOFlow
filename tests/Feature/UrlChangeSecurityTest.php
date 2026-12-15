@@ -22,31 +22,35 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\ChecksUrlChanges;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 class UrlChangeSecurityTest extends TestCase
 {
     use ChecksUrlChanges;
+    use WithGeoProjectContext;
     use RefreshDatabase;
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->prepareUrlQueue();
-        Schema::create('admin_activity_logs', function (Blueprint $table): void {
-            $table->id();
-            $table->unsignedBigInteger('admin_id')->nullable();
-            $table->string('admin_username');
-            $table->string('admin_role');
-            $table->string('action');
-            $table->string('request_method');
-            $table->string('page');
-            $table->string('target_type');
-            $table->unsignedBigInteger('target_id')->nullable();
-            $table->string('ip_address');
-            $table->text('details');
-            $table->timestamp('created_at')->nullable();
-        });
+        if (! Schema::hasTable('admin_activity_logs')) {
+            Schema::create('admin_activity_logs', function (Blueprint $table): void {
+                $table->id();
+                $table->unsignedBigInteger('admin_id')->nullable();
+                $table->string('admin_username');
+                $table->string('admin_role');
+                $table->string('action');
+                $table->string('request_method');
+                $table->string('page');
+                $table->string('target_type');
+                $table->unsignedBigInteger('target_id')->nullable();
+                $table->string('ip_address');
+                $table->text('details');
+                $table->timestamp('created_at')->nullable();
+            });
+        }
     }
 
     public function test_confirmation_is_bound_to_owner_and_payload_and_never_logged(): void
@@ -187,16 +191,24 @@ class UrlChangeSecurityTest extends TestCase
         $author = Author::query()->create(['name' => 'Editor']);
         $article = Article::query()->create(['title' => 'Original', 'slug' => 'original-article', 'content' => 'Original body', 'category_id' => $category->id, 'author_id' => $author->id]);
         SiteSetting::query()->create(['setting_key' => ArticlePermalinkPolicy::SETTING_KEY, 'setting_value' => json_encode(ArticlePermalinkPolicy::defaults()->activate('/{category}/{slug}')->toArray())]);
+        $projectId = $this->geoProjectId();
+        $article->forceFill(['geo_project_id' => $projectId])->save();
+        $query = '?project_id='.$projectId;
         foreach (['admin' => 403, 'super_admin' => 409] as $role => $status) {
             $admin = $this->admin();
             $admin->update(['role' => $role]);
+            $this->geoProjectFor($admin);
             $token = $admin->createToken('url-guard', ['materials:write', 'articles:write'])->plainTextToken;
             app('auth')->forgetGuards();
             $this->withHeader('Authorization', 'Bearer '.$token)
-                ->patchJson('/api/v1/materials/categories/'.$category->id, ['name' => 'Attempted', 'slug' => 'new-url', 'force' => true, 'confirmed' => true])
+                ->withHeader('X-Idempotency-Key', 'url-guard-category-'.$role)
+                ->patchJson('/api/v1/materials/categories/'.$category->id.$query, ['name' => 'Attempted', 'slug' => 'new-url', 'force' => true, 'confirmed' => true])
                 ->assertStatus($status);
-            foreach ([['slug' => 'changed'], ['slug' => null], ['category_id' => $other->id], ['created_at' => '2020-01-01']] as $protected) {
-                $this->patchJson('/api/v1/articles/'.$article->id, $protected + ['content' => 'Attempted body'])->assertStatus($status);
+            foreach ([['slug' => 'changed'], ['slug' => null], ['category_id' => $other->id], ['created_at' => '2020-01-01']] as $caseIndex => $protected) {
+                $this->withHeader('Authorization', 'Bearer '.$token)
+                    ->withHeader('X-Idempotency-Key', 'url-guard-article-'.$role.'-'.$caseIndex)
+                    ->patchJson('/api/v1/articles/'.$article->id.$query, $protected + ['content' => 'Attempted body'])
+                    ->assertStatus($status);
                 $this->assertSame('Original body', $article->refresh()->content);
             }
             $this->assertSame('Original', $category->refresh()->name);

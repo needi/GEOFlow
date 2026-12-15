@@ -31,7 +31,7 @@ class OpenSourceReleaseScriptsTest extends TestCase
     {
         $script = (string) file_get_contents(base_path('bin/git/prepare-open-source-release.sh'));
 
-        foreach (['.git', 'vendor/***', 'node_modules/***', 'public/build/***', '.env*', 'backups/***', '.admin-pw', 'password', 'status', '.ops-dry-run-smoke.php'] as $excludedPath) {
+        foreach (['.git', 'vendor/***', 'node_modules/***', 'public/build/***', '.env*', 'backups/***', '.admin-pw', 'password', 'status', '.ops-dry-run-smoke.php', 'deploy-*.log*'] as $excludedPath) {
             $this->assertStringContainsString("--exclude='{$excludedPath}'", $script);
         }
 

@@ -7,6 +7,7 @@
  */
 
 use App\Exceptions\ApiException;
+use App\Exceptions\GeoProjectContextRequired;
 use App\Http\Middleware\AdminWebLocale;
 use App\Http\Middleware\AssignApiRequestId;
 use App\Http\Middleware\AuthenticateAdminWeb;
@@ -26,11 +27,13 @@ use App\Http\Middleware\RecordGeoApiAudit;
 use App\Http\Middleware\RecordSiteViewLog;
 use App\Http\Middleware\RenderAiWorkspaceJsonErrors;
 use App\Http\Middleware\ResolveCurrentSite;
+use App\Http\Middleware\ScopeDistributionToGeoProject;
 use App\Http\Middleware\ScopeThemeRevision;
 use App\Http\Middleware\SiteWebLocale;
 use App\Http\Middleware\TrackAdminRecentPage;
 use App\Services\Api\ThemeReleaseService;
 use App\Support\ApiResponse;
+use App\Support\AdminWeb;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -111,6 +114,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin.activity' => LogAdminActivity::class,
             // Blade 后台：记录经过权限过滤的最近处理页面
             'admin.recent' => TrackAdminRecentPage::class,
+            'distribution.project' => ScopeDistributionToGeoProject::class,
             // Blade 后台：V3 独占页面在功能开关关闭时不可访问
             'admin.ui-v3' => EnsureAdminUiV3Enabled::class,
         ]);
@@ -137,6 +141,27 @@ return Application::configure(basePath: dirname(__DIR__))
             'titles_text',
             'outputs',
         ]);
+
+        $exceptions->render(function (GeoProjectContextRequired $e, Request $request) {
+            if (! $request->isMethod('GET') || $request->expectsJson()) {
+                return null;
+            }
+            $page = match ($request->route()?->getName()) {
+                'admin.tasks.index', 'admin.tasks.create' => ['任务管理', 'tasks'],
+                'admin.articles.index', 'admin.articles.create' => ['内容管理', 'articles'],
+                'admin.knowledge-bases.index', 'admin.knowledge-bases.create' => ['知识库', 'materials'],
+                'admin.topics.index', 'admin.topics.create' => ['专题管理', 'articles'],
+                default => null,
+            };
+
+            return $page === null ? null : response()->view('admin.geo.project-site-required', [
+                'pageTitle' => $page[0],
+                'activeMenu' => $page[1],
+                'adminSiteName' => AdminWeb::siteName(),
+                'projectContextIssue' => $e->missingSelection ? 'selection' : 'site',
+                'readyProjects' => \App\Support\GeoFlow\GeoProjectContext::projects($request)->where('hosted_site_exists', true),
+            ], 200, ['Cache-Control' => 'private, no-store']);
+        });
 
         $exceptions->render(function (Throwable $e, Request $request) {
             $routeName = (string) ($request->route()?->getName() ?? '');

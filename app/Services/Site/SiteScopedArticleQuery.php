@@ -56,11 +56,18 @@ final class SiteScopedArticleQuery
             ->whereNull('articles.deleted_at')
             ->whereIn('articles.review_status', ArticleWorkflow::PUBLISHABLE_REVIEW_STATUSES)
             ->whereIn('articles.status', ['private', 'published'])
-            ->whereHas('task', fn (Builder $task): Builder => $task->where('publish_scope', 'distribution_only'))
+            ->whereHas('task', fn (Builder $task): Builder => $task->where('publish_scope', 'distribution_only')
+                ->where(fn (Builder $scope): Builder => $scope
+                    ->whereColumn('tasks.geo_project_id', 'articles.geo_project_id')
+                    ->orWhere(fn (Builder $legacy): Builder => $legacy->whereNull('tasks.geo_project_id')->whereNull('articles.geo_project_id'))))
             ->whereHas('hostedSiteAssignment', function (Builder $assignment) use ($profileId): void {
                 $assignment
                     ->where('hosted_site_profile_id', $profileId)
-                    ->where('status', HostedSiteArticleAssignment::STATUS_PUBLISHED);
+                    ->where('status', HostedSiteArticleAssignment::STATUS_PUBLISHED)
+                    ->whereHas('profile', fn (Builder $profile): Builder => $profile
+                        ->where(fn (Builder $scope): Builder => $scope
+                            ->whereColumn('hosted_site_profiles.geo_project_id', 'articles.geo_project_id')
+                            ->orWhere(fn (Builder $legacy): Builder => $legacy->whereNull('hosted_site_profiles.geo_project_id')->whereNull('articles.geo_project_id'))));
             });
     }
 }

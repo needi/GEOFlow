@@ -21,9 +21,12 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 final class TopicFreshnessTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     protected function setUp(): void

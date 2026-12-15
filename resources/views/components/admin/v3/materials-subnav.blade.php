@@ -5,11 +5,13 @@
 @php
     $admin = auth('admin')->user();
     $canUseUrlImport = $admin instanceof \App\Models\Admin && $admin->canManageProtectedWorkflows();
+    $projectId = (int) (request()->query('project_id') ?: session('geo_project_id'));
     $items = [
         [
             'key' => 'knowledge-bases',
             'label' => __('admin.materials.knowledge_bases'),
             'route' => 'admin.knowledge-bases.index',
+            'parameters' => $projectId > 0 ? ['project_id' => $projectId] : [],
             'active' => $active === 'knowledge-bases',
         ],
         [

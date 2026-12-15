@@ -99,7 +99,7 @@ class GeoCollectionScheduleTest extends TestCase
         // 幂等：重复安装不报错，版本仍为 3
         $this->artisan('geoflow:geo:schema')->assertExitCode(0);
         $this->artisan('geoflow:geo:schema', ['--status' => true])
-            ->expectsOutputToContain('installed version: 9')
+            ->expectsOutputToContain('installed version: 10')
             ->assertExitCode(0);
     }
 

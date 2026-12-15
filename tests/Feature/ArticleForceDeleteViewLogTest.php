@@ -11,11 +11,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 class ArticleForceDeleteViewLogTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
 
     public function test_batch_force_delete_preserves_view_logs_and_nulls_the_article_reference(): void
     {

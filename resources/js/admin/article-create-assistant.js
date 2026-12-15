@@ -227,6 +227,7 @@ if (assistantRoot) {
 
         const url = new URL(assistantRoot.dataset.titlesUrl, window.location.origin);
         url.searchParams.set('page', String(page));
+        url.searchParams.set('task_id', String(Number(assistantRoot.dataset.taskId || 0)));
         url.searchParams.set('usage', usageFilter?.value || 'unused');
         if (libraryFilter?.value) {
             url.searchParams.set('library_id', libraryFilter.value);

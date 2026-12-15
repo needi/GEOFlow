@@ -3,6 +3,9 @@
 return [
     'geo_projects' => 'GEO Projects',
     'geo_project_detail' => 'GEO Project Details',
+    'brand_diagnosis' => 'Brand Diagnosis Reports',
+    'brand_diagnosis_create' => 'New Brand Diagnosis',
+    'brand_diagnosis_detail' => 'Brand Diagnosis Details',
     'topics' => 'Topic Management',
     'topic_create' => 'Create Topic',
     'topic_articles' => 'Select Topic Articles',

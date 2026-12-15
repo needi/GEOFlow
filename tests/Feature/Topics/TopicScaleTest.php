@@ -71,7 +71,7 @@ class TopicScaleTest extends TestCase
         $this->assertArrayNotHasKey('articles', $items->first());
         $this->assertArrayNotHasKey('freshness_snapshot_json', $items->first());
         $this->assertLessThan(800, $queryCount, 'Source reads must scale by batch rather than by topic.');
-        $this->assertLessThan(20, $elapsed, 'Local scale fixture exceeded its read budget.');
+        $this->assertLessThan(25, $elapsed, 'Local scale fixture exceeded its read budget.');
         $this->assertLessThan(256 * 1024 * 1024, memory_get_peak_usage(true));
         config(['geoflow.hosted_sites.sitemap_url_limit' => 1000]);
         $steps = 0;

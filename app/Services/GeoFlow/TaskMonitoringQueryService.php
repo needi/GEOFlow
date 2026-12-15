@@ -45,9 +45,9 @@ class TaskMonitoringQueryService
      *     task_summary:array{total_tasks:int,enabled_tasks:int,total_articles:int,published_articles:int}
      * }
      */
-    public function buildAdminOverview(int $page = 1, int $perPage = 50): array
+    public function buildAdminOverview(int $page = 1, int $perPage = 50, ?int $projectId = null): array
     {
-        $paginatedTasks = $this->listTasksPaginated($page, $perPage);
+        $paginatedTasks = $this->listTasksPaginated($page, $perPage, [], null, $projectId);
 
         return [
             'tasks' => $paginatedTasks['items'],
@@ -160,11 +160,13 @@ class TaskMonitoringQueryService
         int $perPage = 20,
         array $filters = [],
         ?Admin $modelViewer = null,
+        ?int $projectId = null,
     ): array {
         $page = max(1, $page);
         $perPage = max(1, min(100, $perPage));
 
         $query = Task::query()
+            ->when($projectId !== null, fn ($q) => $q->where('geo_project_id', $projectId))
             ->when(! empty($filters['status']), fn ($q) => $q->where('status', (string) $filters['status']))
             ->when(! empty($filters['search']), fn ($q) => $q->where('name', 'like', '%'.trim((string) $filters['search']).'%'))
             ->orderByDesc('created_at')
@@ -778,6 +780,7 @@ class TaskMonitoringQueryService
         try {
             $workers = WorkerHeartbeat::query()
                 ->select(['worker_id', 'status', 'last_seen_at', 'meta'])
+
                 ->orderByDesc('last_seen_at')
                 ->limit(10)
                 ->get();
@@ -886,6 +889,7 @@ class TaskMonitoringQueryService
     private function recentRuns(): array
     {
         $runs = TaskRun::query()
+
             ->select(['id', 'task_id', 'status', 'article_id', 'topic_id', 'content_type', 'error_message', 'duration_ms', 'meta', 'started_at', 'finished_at', 'created_at'])
             ->with([
                 'task' => fn ($query) => $query->withTrashed()->select(['id', 'name', 'target_site_key', 'deleted_at']),

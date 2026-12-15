@@ -4,6 +4,7 @@ namespace App\Services\Topics;
 
 use App\Models\Article;
 use App\Models\HostedSiteProfile;
+use App\Models\Task;
 use App\Models\Topic;
 use App\Models\TopicBuildRun;
 use App\Models\TopicPath;
@@ -27,7 +28,7 @@ final class TopicService
     ) {}
 
     /** @param array<string,mixed> $payload */
-    public function create(string $siteKey, array $payload, ?int $adminId = null): Topic
+    public function create(string $siteKey, array $payload, ?int $adminId = null, ?int $geoProjectId = null): Topic
     {
         $this->assertValidSite($siteKey);
         $draft = $this->payloads->normalize(app(TopicEvidenceService::class)->resolveQuotes($siteKey, $payload));
@@ -38,8 +39,15 @@ final class TopicService
             'task_id' => ['nullable', 'integer', 'exists:tasks,id'],
             'display_order' => ['sometimes', 'integer', 'between:-1000000,1000000'],
         ])->validate();
+        $taskId = $metadata['task_id'] ?? null;
+        if ($geoProjectId === null && $taskId !== null) {
+            $geoProjectId = (int) (Task::query()->whereKey((int) $taskId)->value('geo_project_id') ?? 0);
+        }
+        if ($geoProjectId === 0) {
+            throw ValidationException::withMessages(['task_id' => '任务未绑定运营项目，无法创建专题。']);
+        }
 
-        return $this->withUniqueErrors(fn (): Topic => DB::transaction(function () use ($siteKey, $draft, $metadata, $adminId, $payload): Topic {
+        return $this->withUniqueErrors(fn (): Topic => DB::transaction(function () use ($siteKey, $draft, $metadata, $adminId, $payload, $geoProjectId): Topic {
             $this->assertTitleAvailable($siteKey, $draft);
             $slug = $metadata['slug'] ?? 'topic-'.Str::lower((string) Str::ulid());
             if (Topic::withTrashed()->where('site_key', $siteKey)->where('slug', $slug)->exists() || TopicPath::query()->where('site_key', $siteKey)->where('slug', $slug)->exists()) {
@@ -50,7 +58,7 @@ final class TopicService
                 'site_key' => $siteKey, 'slug' => $slug, 'title' => $draft['title'],
                 'normalized_title_key' => TopicPayload::topicKey($draft['title'], $draft),
                 'display_order' => $metadata['display_order'] ?? 0,
-                'owner_admin_id' => $adminId, 'task_id' => $metadata['task_id'] ?? null,
+                'owner_admin_id' => $adminId, 'task_id' => $metadata['task_id'] ?? null, 'geo_project_id' => $geoProjectId,
                 'draft_payload' => $draft, 'draft_version' => 1, 'draft_content_composed_at' => now(),
                 'manual_edit_version' => $adminId !== null && ! ($payload['automatic_write'] ?? false) && (trim($draft['intro']) !== '' || ! empty($draft['articles']) || ! empty($draft['tags']) || ! empty($draft['summary']['one_sentence']) || ! empty($draft['summary']['facts'])) ? 1 : 0,
                 'draft_source_hashes' => $hashes = $this->sourceBindings($siteKey, $draft, $payload),

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Services\GeoFlow\TaskLifecycleService;
+use App\Support\GeoFlow\GeoProjectContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,6 +20,8 @@ class JobController extends BaseApiController
     public function show(Request $request, int $job, TaskLifecycleService $tasks): JsonResponse
     {
         $viewer = $this->executionAdmin($request);
+        $projectId = GeoProjectContext::apiProjectId($request, $viewer);
+        $request->attributes->set('geo_project_id', $projectId);
 
         return $this->success($request, $tasks->getJobForApi(jobId: $job, viewer: $viewer));
     }

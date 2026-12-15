@@ -93,6 +93,7 @@ return [
         'group_system' => '系统',
         'data_center' => '数据中心',
         'geo' => 'GEO 运营',
+        'brand_diagnosis' => '品牌诊断',
         'dashboard' => '首页',
         'analytics' => '增长中心',
         'tasks' => '任务管理',

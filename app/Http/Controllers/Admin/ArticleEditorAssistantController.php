@@ -7,7 +7,9 @@ use App\Exceptions\AiModelRuntimeEligibilityException;
 use App\Http\Controllers\Controller;
 use App\Models\KnowledgeBase;
 use App\Models\Prompt;
+use App\Models\Task;
 use App\Models\Title;
+use App\Support\GeoFlow\GeoProjectContext;
 use App\Services\GeoFlow\ArticleCitationMarkerCleaner;
 use App\Services\GeoFlow\ArticleContentGenerationService;
 use App\Services\GeoFlow\ArticleContentPromptRenderer;
@@ -37,13 +39,16 @@ final class ArticleEditorAssistantController extends Controller
 
     public function titles(Request $request): JsonResponse
     {
+        $project = GeoProjectContext::current($request);
         $validated = $request->validate([
             'library_id' => ['nullable', 'integer', 'min:1', 'exists:title_libraries,id'],
+            'task_id' => ['required', 'integer', 'min:1'],
             'search' => ['nullable', 'string', 'max:200'],
             'usage' => ['nullable', Rule::in(['unused', 'all', 'used'])],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
+        abort_unless(Task::query()->whereKey((int) $validated['task_id'])->where('geo_project_id', $project->id)->exists(), 404);
         $search = trim((string) ($validated['search'] ?? ''));
         $usage = (string) ($validated['usage'] ?? 'unused');
 
@@ -86,9 +91,11 @@ final class ArticleEditorAssistantController extends Controller
 
     public function generate(Request $request): Response
     {
+        $project = GeoProjectContext::current($request);
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:500'],
             'keyword' => ['nullable', 'string', 'max:200'],
+            'task_id' => ['required', 'integer', 'min:1'],
             'knowledge_base_id' => ['required', 'integer', 'min:1', Rule::exists('knowledge_bases', 'id')],
             'prompt_id' => [
                 'required',
@@ -102,8 +109,15 @@ final class ArticleEditorAssistantController extends Controller
             ],
         ]);
 
+        abort_unless(Task::query()->whereKey((int) $validated['task_id'])->where('geo_project_id', $project->id)->exists(), 404);
+        abort_unless(
+            KnowledgeBase::query()->whereKey((int) $validated['knowledge_base_id'])->where('geo_project_id', $project->id)->exists(),
+            404,
+        );
+
         $knowledgeBase = KnowledgeBase::query()
             ->whereKey((int) $validated['knowledge_base_id'])
+            ->where('geo_project_id', $project->id)
             ->firstOrFail(['id']);
         $prompt = Prompt::query()->whereKey((int) $validated['prompt_id'])->where('type', 'content')->firstOrFail();
         try {

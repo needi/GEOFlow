@@ -7,11 +7,19 @@ use App\Support\AdminWeb;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 class AdminUiV3ShellTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpWithGeoProjectContext();
+    }
 
     public function test_feature_flag_switches_shared_admin_shell(): void
     {

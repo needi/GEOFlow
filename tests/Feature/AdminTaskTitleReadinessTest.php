@@ -12,11 +12,13 @@ use App\Models\Title;
 use App\Models\TitleLibrary;
 use App\Support\GeoFlow\ApiKeyCrypto;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 class AdminTaskTitleReadinessTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
 
     public function test_title_readiness_endpoint_requires_admin_authentication(): void
     {

@@ -187,6 +187,7 @@ class WorkerExecutionService
                         'category_id' => $category?->id,
                         'author_id' => $author?->id,
                         'task_id' => (int) $task->id,
+                        ...($freshTask->geo_project_id !== null ? ['geo_project_id' => $freshTask->geo_project_id] : []),
                         'source_title_id' => (int) $titleRow->id,
                         'original_keyword' => $keyword,
                         'keywords' => $freshTask->auto_keywords ? $keyword : '',

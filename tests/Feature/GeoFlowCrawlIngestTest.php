@@ -18,6 +18,45 @@ class GeoFlowCrawlIngestTest extends TestCase
         $this->artisan('geoflow:geo:schema')->assertExitCode(0);
     }
 
+    public function test_command_rejects_paths_outside_nginx_log_directory(): void
+    {
+        $directory = sys_get_temp_dir().'/geo-crawl-allowed-'.bin2hex(random_bytes(6));
+        mkdir($directory, 0775, true);
+        config(['geoflow.crawl_ingest.allowed_log_directory' => $directory]);
+        $this->app->instance(CrawlLogIngestor::class, new CrawlLogIngestor(app(NginxAccessLogParser::class)));
+
+        try {
+            $this->artisan('geoflow:geo:crawl-ingest', ['--path' => ['/etc/passwd']])
+                ->expectsOutputToContain('outside the allowed nginx log directory')
+                ->assertExitCode(1);
+        } finally {
+            rmdir($directory);
+        }
+    }
+
+    public function test_command_rejects_symlinks_that_escape_nginx_log_directory(): void
+    {
+        $directory = sys_get_temp_dir().'/geo-crawl-allowed-'.bin2hex(random_bytes(6));
+        mkdir($directory, 0775, true);
+        $outside = sys_get_temp_dir().'/geo-crawl-outside-'.bin2hex(random_bytes(6)).'.log';
+        file_put_contents($outside, "not an nginx log\n");
+        $link = $directory.'/escape.log';
+        symlink($outside, $link);
+
+        config(['geoflow.crawl_ingest.allowed_log_directory' => $directory]);
+        $this->app->instance(CrawlLogIngestor::class, new CrawlLogIngestor(app(NginxAccessLogParser::class)));
+
+        try {
+            $this->artisan('geoflow:geo:crawl-ingest', ['--path' => [$link]])
+                ->expectsOutputToContain('outside the allowed nginx log directory')
+                ->assertExitCode(1);
+        } finally {
+            unlink($link);
+            unlink($outside);
+            rmdir($directory);
+        }
+    }
+
     public function test_parser_classifies_ai_bot_and_drops_query_string(): void
     {
         $row = app(NginxAccessLogParser::class)->parse('203.0.113.2 - - [25/Nov/2026:10:20:30 +0000] "GET /articles/example?token=secret HTTP/1.1" 200 123 "https://ref.example/path?session=secret#frag" "GPTBot/1.0" "geo.example"');

@@ -6,6 +6,7 @@ use App\Exceptions\AiModelAccessException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ArticleAiOptimizationActionRequest;
 use App\Http\Requests\Admin\StartArticleAiOptimizationRequest;
+use App\Support\GeoFlow\GeoProjectContext;
 use App\Models\AiModel;
 use App\Models\Article;
 use App\Models\ArticleAiOptimizationRun;
@@ -25,7 +26,12 @@ class ArticleAiOptimizationController extends Controller
 
     public function store(StartArticleAiOptimizationRequest $request, int $articleId): JsonResponse
     {
-        $article = Article::query()->with('task.aiModel')->whereKey($articleId)->firstOrFail();
+        $project = GeoProjectContext::current($request);
+        $article = Article::query()
+            ->with('task.aiModel')
+            ->where('geo_project_id', $project->id)
+            ->whereKey($articleId)
+            ->firstOrFail();
         $model = $request->integer('optimization_model_id') > 0
             ? AiModel::query()->find($request->integer('optimization_model_id'))
             : $article->task?->aiModel;
@@ -118,9 +124,11 @@ class ArticleAiOptimizationController extends Controller
 
     private function ownedRun(int $articleId, int $runId): ArticleAiOptimizationRun
     {
+        $project = GeoProjectContext::current(request());
+        $article = Article::query()->where('geo_project_id', $project->id)->findOrFail($articleId);
         return ArticleAiOptimizationRun::query()
             ->whereKey($runId)
-            ->where('article_id', $articleId)
+            ->where('article_id', $article->id)
             ->firstOrFail();
     }
 

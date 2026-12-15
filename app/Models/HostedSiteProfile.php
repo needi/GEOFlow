@@ -26,6 +26,7 @@ class HostedSiteProfile extends Model
 
     protected $fillable = [
         'distribution_channel_id',
+        'geo_project_id',
         'hostname',
         'root_domain',
         'topic',
@@ -66,6 +67,7 @@ class HostedSiteProfile extends Model
     {
         return [
             'distribution_channel_id' => 'integer',
+            'geo_project_id' => 'integer',
             'daily_publish_limit' => 'integer',
             'publish_weight' => 'integer',
             'min_publish_interval_minutes' => 'integer',
@@ -83,6 +85,11 @@ class HostedSiteProfile extends Model
     public function channel(): BelongsTo
     {
         return $this->belongsTo(DistributionChannel::class, 'distribution_channel_id');
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(GeoProject::class, 'geo_project_id');
     }
 
     public function assignments(): HasMany

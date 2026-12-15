@@ -12,10 +12,12 @@ class AssignApiRequestId
 {
     public function handle(Request $request, Closure $next): Response
     {
+        // 上限必须与 geo_api_audits.request_id 的列宽（64）一致：超长值在 PostgreSQL 下会让
+        // 审计 INSERT 报错并被静默吞掉，等于给了调用方一条"写操作生效但不落审计"的路。
         $header = $request->header('X-Request-Id');
         $id = is_string($header)
             && preg_match('/^[A-Za-z0-9._:-]{1,128}$/', trim($header)) === 1
-            ? mb_substr(trim($header), 0, 128)
+            ? mb_substr(trim($header), 0, 64)
             : (string) Str::uuid();
 
         $request->attributes->set('request_id', $id);

@@ -17,10 +17,12 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use RuntimeException;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class AdminArticleRiskWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
 
     private Admin $admin;
 
@@ -31,6 +33,7 @@ class AdminArticleRiskWorkflowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->setUpWithGeoProjectContext();
 
         Cache::flush();
         Queue::fake([ReconcileArticleAiQualityJob::class]);

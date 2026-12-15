@@ -59,6 +59,26 @@ Artisan::command('geoflow:prune-expired-cache {--limit=5000}', function (): int 
     return 0;
 })->purpose('Delete expired database cache rows used by rate limiters');
 
+Artisan::command('geoflow:prune-geo-api-audits {--days=6} {--before=} {--limit=5000} {--dry-run}', function (): int {
+    $days = max(1, min(3650, (int) $this->option('days')));
+    $timezone = (string) config('app.timezone', 'UTC');
+    $cutoff = $this->option('before')
+        ? \Illuminate\Support\Carbon::parse((string) $this->option('before'), $timezone)->format('Y-m-d H:i:s')
+        : now()->subDays($days)->format('Y-m-d H:i:s');
+    $limit = max(1, min(20000, (int) $this->option('limit')));
+    $ids = DB::table('geo_api_audits')->where('created_at', '<', $cutoff)->orderBy('id')->limit($limit)->pluck('id');
+    $count = $ids->count();
+    if ((bool) $this->option('dry-run')) {
+        $this->info("Would prune GEO API audit rows: {$count}");
+
+        return 0;
+    }
+
+    $deleted = $count === 0 ? 0 : DB::table('geo_api_audits')->whereIn('id', $ids)->delete();
+    $this->info("Pruned GEO API audit rows: {$deleted}");
+
+    return 0;
+})->purpose('Prune GEO API audit rows older than six days');
 Artisan::command('geoflow:prune-article-exports', function (ArticleMarkdownExportService $exports): int {
     $deleted = $exports->pruneExpired();
     $this->info(sprintf('Pruned article export artifacts: %d', $deleted));
@@ -175,11 +195,15 @@ Schedule::command('geoflow:converge-ai-quality')
     ->onOneServer()
     ->withoutOverlapping(1);
 
-Schedule::command('geoflow:ai-quality-health --json')
+Schedule::command('geoflow:ai-quality-health --json --tolerate-unready')
     ->everyMinute()
     ->onOneServer()
     ->withoutOverlapping(1);
 
+Schedule::command('geoflow:prune-geo-api-audits')
+    ->dailyAt('03:00')
+    ->onOneServer()
+    ->withoutOverlapping(30);
 Schedule::command('geoflow:prune-expired-cache')
     ->hourly()
     ->onOneServer()

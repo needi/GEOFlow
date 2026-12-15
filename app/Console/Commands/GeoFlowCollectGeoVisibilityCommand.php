@@ -18,7 +18,7 @@ class GeoFlowCollectGeoVisibilityCommand extends Command
 {
     protected $signature = 'geoflow:geo:collect
         {project : Existing GEO project slug}
-        {queries* : Optional registered query text filters to sample}
+        {queries?* : Optional registered query text filters to sample}
         {--dry-run : Collect and print scores without writing GEO operations data}
         {--as= : Act as an admin (id/email/username); must own the project}';
 

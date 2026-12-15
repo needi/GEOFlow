@@ -7,7 +7,13 @@
                 <h1 class="text-2xl font-semibold text-gray-900">GEO 项目</h1>
                 <p class="mt-1 text-sm text-gray-600">项目、采样观测、行动和信源的只读总览。</p>
             </div>
-            <span class="text-sm text-gray-500">{{ $projects->total() }} 个项目</span>
+            <div class="flex items-center gap-3">
+                <span class="text-sm text-gray-500">{{ $projects->total() }} 个项目</span>
+                <a href="{{ route('admin.geo.projects.create') }}" class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700">
+                    <i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>
+                    添加项目
+                </a>
+            </div>
         </div>
 
         <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">

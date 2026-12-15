@@ -12,11 +12,19 @@ use App\Models\ManualPublicationPersona;
 use App\Services\GeoFlow\ManualPublicationService;
 use App\Support\AdminActivityLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 class AdminManualPublicationsTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpWithGeoProjectContext();
+    }
 
     public function test_manual_publications_are_grouped_under_content_management_navigation(): void
     {

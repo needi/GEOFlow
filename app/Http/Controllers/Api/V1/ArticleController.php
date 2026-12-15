@@ -11,6 +11,7 @@ use App\Models\Admin;
 use App\Models\AiModel;
 use App\Models\Article;
 use App\Models\ArticleAiOptimizationRun;
+use App\Models\KnowledgeBase;
 use App\Models\Task;
 use App\Services\Admin\AdminAiModelAccessResolver;
 use App\Services\Api\ApiTokenService;
@@ -19,6 +20,7 @@ use App\Services\GeoFlow\AiQualityAuditService;
 use App\Services\GeoFlow\ArticleAiOptimizationCoordinator;
 use App\Services\GeoFlow\ArticleAiOptimizationException;
 use App\Services\GeoFlow\ArticleGeoFlowService;
+use App\Support\GeoFlow\GeoProjectContext;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,6 +42,8 @@ class ArticleController extends BaseApiController
      */
     public function index(Request $request, ArticleGeoFlowService $articles): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
         $taskId = $request->integer('task_id', 0);
         $authorId = $request->integer('author_id', 0);
 
@@ -79,7 +83,15 @@ class ArticleController extends BaseApiController
      */
     public function store(Request $request, ArticleGeoFlowService $articles, ApiTokenService $tokens): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
         $body = $request->all();
+        foreach (($body['knowledge_base_ids'] ?? []) as $knowledgeBaseId) {
+            abort_unless(KnowledgeBase::query()->whereKey($knowledgeBaseId)->where('geo_project_id', $projectId)->exists(), 404);
+        }
+        if (! empty($body['knowledge_base_id'])) {
+            abort_unless(KnowledgeBase::query()->whereKey($body['knowledge_base_id'])->where('geo_project_id', $projectId)->exists(), 404);
+        }
         $requestsPublication = in_array(trim((string) ($body['status'] ?? 'draft')), ['published', 'private'], true)
             || in_array(trim((string) ($body['review_status'] ?? 'pending')), ['approved', 'auto_approved'], true)
             || trim((string) ($body['risk_override_reason'] ?? '')) !== '';
@@ -106,6 +118,8 @@ class ArticleController extends BaseApiController
      */
     public function show(Request $request, int $article, ArticleGeoFlowService $articles): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
         return $this->success($request, $articles->getArticle($article));
     }
 
@@ -114,6 +128,8 @@ class ArticleController extends BaseApiController
      */
     public function aiQualityStatus(Request $request, int $article, ArticleGeoFlowService $articles): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
         return $this->success($request, $articles->getAiQualityStatus($article));
     }
 
@@ -127,6 +143,9 @@ class ArticleController extends BaseApiController
         ApiTokenService $tokens,
         AiQualityAuditService $audit,
     ): JsonResponse {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         $this->requestedWorkflowVersion($request);
         $qualityConfigurationFields = [
             'ai_quality_retrieval_mode_override',
@@ -173,10 +192,11 @@ class ArticleController extends BaseApiController
                     $qualityConfigurationFields,
                 ): array {
                     $expectedWorkflowVersion = $this->requestedWorkflowVersion($request);
+                    Article::query()->whereKey($article)->where('geo_project_id', GeoProjectContext::resolvedApiProjectId(request()))->firstOrFail();
                     if ($expectedWorkflowVersion !== null) {
-                        $taskId = Article::query()->whereKey($article)->value('task_id');
+                        $taskId = Article::query()->whereKey($article)->where('geo_project_id', GeoProjectContext::resolvedApiProjectId(request()))->value('task_id');
                         Task::withTrashed()->whereKey(array_filter([$taskId, $request->input('task_id')]))->orderBy('id')->lockForUpdate()->get(['id']);
-                        $currentArticle = Article::query()->whereKey($article)->lockForUpdate()->firstOrFail();
+                        $currentArticle = Article::query()->whereKey($article)->where('geo_project_id', GeoProjectContext::resolvedApiProjectId(request()))->lockForUpdate()->firstOrFail();
                         if ((int) $currentArticle->workflow_version !== $expectedWorkflowVersion) {
                             throw new ApiException('workflow_version_conflict', __('article_workflow.reason.workflow_version_conflict'), 409);
                         }
@@ -184,10 +204,11 @@ class ArticleController extends BaseApiController
                     $configurationVersion = null;
                     if ($hasProtectedQualityPolicyChange) {
                         $expectedVersion = $this->requestedConfigurationVersion($request);
-                        Task::withTrashed()->whereKey(array_filter([Article::query()->whereKey($article)->value('task_id'), $request->input('task_id')]))
+                        Task::withTrashed()->whereKey(array_filter([Article::query()->whereKey($article)->where('geo_project_id', GeoProjectContext::resolvedApiProjectId(request()))->value('task_id'), $request->input('task_id')]))
                             ->orderBy('id')->lockForUpdate()->get(['id']);
                         $lockedArticle = Article::query()
                             ->whereKey($article)
+                            ->where('geo_project_id', GeoProjectContext::resolvedApiProjectId(request()))
                             ->lockForUpdate()
                             ->first();
                         $articles->assertAiQualityConfigurationVersion($lockedArticle ?? $article, $expectedVersion);
@@ -200,7 +221,8 @@ class ArticleController extends BaseApiController
                         $configurationVersion = $expectedVersion;
                     }
 
-                    $articleFields = Arr::except($request->all(), [...$qualityConfigurationFields, 'config_version', 'workflow_version']);
+                    // 用 post() 而不是 all()：query 里的 project_id 是项目上下文参数，不能当文章字段带进更新。
+                    $articleFields = Arr::except($request->post(), [...$qualityConfigurationFields, 'config_version', 'workflow_version']);
                     if ($articleFields !== []) {
                         $articles->updateArticle(
                             $article,
@@ -262,6 +284,9 @@ class ArticleController extends BaseApiController
      */
     public function review(Request $request, int $article, ArticleGeoFlowService $articles): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         $body = $request->all();
         $expectedVersion = $this->requestedWorkflowVersion($request);
 
@@ -286,6 +311,9 @@ class ArticleController extends BaseApiController
      */
     public function publish(Request $request, int $article, ArticleGeoFlowService $articles): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         $expectedVersion = $this->requestedWorkflowVersion($request);
         $validated = $request->validate(['risk_override_reason' => ['nullable', 'string', 'max:1000']]);
         $riskOverrideReason = $validated['risk_override_reason'] ?? null;
@@ -306,6 +334,9 @@ class ArticleController extends BaseApiController
 
     public function schedule(Request $request, int $article, ArticleGeoFlowService $articles): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         $expectedVersion = $this->requestedWorkflowVersion($request);
 
         return IdempotencyService::executeJson($request, 'POST /articles/{id}/schedule', fn (): JsonResponse => $this->success(
@@ -315,6 +346,9 @@ class ArticleController extends BaseApiController
 
     public function hold(Request $request, int $article, ArticleGeoFlowService $articles): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         $validated = $request->validate(['status' => ['required', 'in:draft,private']]);
         $expectedVersion = $this->requestedWorkflowVersion($request);
 
@@ -335,6 +369,9 @@ class ArticleController extends BaseApiController
      */
     public function recheckAiQuality(Request $request, int $article, ArticleGeoFlowService $articles): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         $auth = $this->auth($request);
         $expectedVersion = $this->requestedConfigurationVersion($request);
 
@@ -386,6 +423,9 @@ class ArticleController extends BaseApiController
         ArticleGeoFlowService $articles,
         AiQualityAuditService $audit,
     ): JsonResponse {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         $auth = $this->auth($request);
         try {
             return IdempotencyService::executeJson(
@@ -423,8 +463,11 @@ class ArticleController extends BaseApiController
         ArticleAiOptimizationCoordinator $coordinator,
         AdminAiModelAccessResolver $modelAccessResolver,
     ): JsonResponse {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         return IdempotencyService::executeJson($request, 'POST /articles/{id}/ai-quality/optimization', function () use ($request, $article, $coordinator, $modelAccessResolver): JsonResponse {
-            $modelArticle = Article::query()->with('task.aiModel')->find($article);
+            $modelArticle = Article::query()->where('geo_project_id', GeoProjectContext::resolvedApiProjectId(request()))->with('task.aiModel')->find($article);
             if (! $modelArticle) {
                 throw new ApiException('article_not_found', '文章不存在', 404);
             }
@@ -469,7 +512,10 @@ class ArticleController extends BaseApiController
         int $run,
         ArticleAiOptimizationCoordinator $coordinator,
     ): JsonResponse {
-        $this->assertOwnedOptimizationRun($article, $run);
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
+        $run = $this->assertOwnedOptimizationRun($article, $run);
         try {
             return $this->success($request, $coordinator->candidate($run));
         } catch (ArticleAiOptimizationException $exception) {
@@ -482,7 +528,11 @@ class ArticleController extends BaseApiController
         int $article,
         ArticleAiOptimizationCoordinator $coordinator,
     ): JsonResponse {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         $run = ArticleAiOptimizationRun::query()
+            ->whereHas('article', fn ($query) => $query->where('geo_project_id', GeoProjectContext::resolvedApiProjectId(request())))
             ->where('article_id', $article)
             ->whereNotNull('best_check_id')
             ->latest('id')
@@ -503,7 +553,13 @@ class ArticleController extends BaseApiController
         int $run,
         ArticleAiOptimizationCoordinator $coordinator,
     ): JsonResponse {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         return IdempotencyService::executeJson($request, 'POST /articles/{id}/ai-quality/optimization/{run}/apply', function () use ($request, $article, $run, $coordinator): JsonResponse {
+            $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+            $request->attributes->set('geo_project_id', $projectId);
+            $this->assertApiArticleProject($article);
             $this->assertOwnedOptimizationRun($article, $run);
             try {
                 $coordinator->apply($run, (string) $request->validated('candidate_hash'), $this->auth($request)->auditAdminId);
@@ -521,7 +577,13 @@ class ArticleController extends BaseApiController
         int $run,
         ArticleAiOptimizationCoordinator $coordinator,
     ): JsonResponse {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         return IdempotencyService::executeJson($request, 'POST /articles/{id}/ai-quality/optimization/{run}/cancel', function () use ($request, $article, $run, $coordinator): JsonResponse {
+            $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+            $request->attributes->set('geo_project_id', $projectId);
+            $this->assertApiArticleProject($article);
             $this->assertOwnedOptimizationRun($article, $run);
             $coordinator->cancel(
                 $run,
@@ -538,7 +600,13 @@ class ArticleController extends BaseApiController
         int $run,
         ArticleAiOptimizationCoordinator $coordinator,
     ): JsonResponse {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         return IdempotencyService::executeJson($request, 'POST /articles/{id}/ai-quality/optimization/{run}/rollback', function () use ($request, $article, $run, $coordinator): JsonResponse {
+            $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+            $request->attributes->set('geo_project_id', $projectId);
+            $this->assertApiArticleProject($article);
             $this->assertOwnedOptimizationRun($article, $run);
             try {
                 $coordinator->rollback($run, $this->auth($request)->auditAdminId);
@@ -555,6 +623,9 @@ class ArticleController extends BaseApiController
      */
     public function trash(Request $request, int $article, ArticleGeoFlowService $articles): JsonResponse
     {
+        $projectId = GeoProjectContext::apiProjectId($request, $this->executionAdmin($request));
+        $request->attributes->set('geo_project_id', $projectId);
+        $this->assertApiArticleProject($article);
         $auth = $this->auth($request);
 
         return IdempotencyService::executeJson(
@@ -587,10 +658,19 @@ class ArticleController extends BaseApiController
         return $response;
     }
 
+    private function assertApiArticleProject(int $articleId): Article
+    {
+        return Article::query()
+            ->whereKey($articleId)
+            ->where('geo_project_id', GeoProjectContext::resolvedApiProjectId(request()))
+            ->firstOrFail();
+    }
+
     private function assertOwnedOptimizationRun(int $articleId, int $runId): ArticleAiOptimizationRun
     {
         $run = ArticleAiOptimizationRun::query()
             ->whereKey($runId)
+            ->whereHas('article', fn ($query) => $query->where('geo_project_id', GeoProjectContext::resolvedApiProjectId(request())))
             ->where('article_id', $articleId)
             ->first();
         if (! $run) {

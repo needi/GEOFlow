@@ -35,6 +35,11 @@ final class AdminUiRegistry
                 'patterns' => ['admin.geo.projects.*'], 'recent_tone' => 'green',
             ],
             [
+                'key' => 'brand_diagnosis', 'group' => 'data', 'label_key' => 'admin.nav.brand_diagnosis',
+                'icon' => 'scan-search', 'route' => 'admin.brand-diagnoses.index', 'protected' => false,
+                'patterns' => ['admin.brand-diagnoses.*'], 'recent_tone' => 'violet',
+            ],
+            [
                 'key' => 'tasks', 'group' => 'content', 'label_key' => 'admin.nav.tasks',
                 'icon' => 'workflow', 'route' => 'admin.tasks.index', 'protected' => false,
                 'patterns' => ['admin.tasks.*'], 'recent_tone' => 'green',
@@ -138,7 +143,13 @@ final class AdminUiRegistry
             'admin.dashboard' => ['key' => 'operations_dashboard', 'icon' => 'layout-dashboard', 'body_heading' => 'hidden'],
             'admin.analytics' => ['key' => 'analytics', 'icon' => 'chart-no-axes-combined', 'body_heading' => 'hidden'],
             'admin.geo.projects.index' => ['key' => 'geo_projects', 'icon' => 'globe-2', 'body_heading' => 'hidden'],
+            'admin.geo.projects.create' => ['key' => 'geo_projects', 'icon' => 'globe-2', 'body_heading' => 'hidden'],
             'admin.geo.projects.show' => ['key' => 'geo_project_detail', 'icon' => 'globe-2', 'body_heading' => 'content'],
+            'admin.brand-diagnoses.index' => ['key' => 'brand_diagnosis', 'icon' => 'scan-search', 'body_heading' => 'hidden'],
+            'admin.brand-diagnoses.report' => ['key' => 'brand_diagnosis', 'icon' => 'file-chart-column', 'body_heading' => 'content'],
+            'admin.brand-diagnoses.status' => ['key' => 'brand_diagnosis', 'icon' => 'activity', 'body_heading' => 'hidden'],
+            'admin.brand-diagnoses.create' => ['key' => 'brand_diagnosis_create', 'icon' => 'scan-search', 'body_heading' => 'hidden'],
+            'admin.brand-diagnoses.show' => ['key' => 'brand_diagnosis_detail', 'icon' => 'scan-search', 'body_heading' => 'content'],
             'admin.analytics.content' => ['key' => 'content_analytics', 'icon' => 'file-text', 'body_heading' => 'hidden'],
             'admin.analytics.traffic' => ['key' => 'traffic_analytics', 'icon' => 'activity', 'body_heading' => 'hidden'],
             'admin.analytics.ai-visibility' => ['key' => 'ai_visibility', 'icon' => 'eye', 'body_heading' => 'hidden'],
@@ -397,8 +408,8 @@ final class AdminUiRegistry
     public function routeClassification(string $routeName): ?string
     {
         $classifications = [
-            'redirect' => ['admin.entry', 'admin.locale.switch', 'admin.security-settings.index'],
-            'special' => ['admin.site-settings.themes.preview.frame', 'admin.site-settings.theme-packages.preview.frame', 'admin.login', 'admin.site-settings.theme-replications.preview'],
+            'redirect' => ['admin.entry', 'admin.report.entry', 'admin.locale.switch', 'admin.security-settings.index'],
+            'special' => ['admin.site-settings.themes.preview.frame', 'admin.site-settings.theme-packages.preview.frame', 'admin.login', 'admin.site-settings.theme-replications.preview', 'admin.brand-diagnoses.report'],
             'download' => [
                 'admin.link-pool.dashboard.csv',
                 'admin.url-changes.download',
@@ -417,7 +428,7 @@ final class AdminUiRegistry
                 'admin.url-changes.status', 'admin.url-changes.articles',
                 'admin.recent.index',
                 'admin.articles.ai-quality.status', 'admin.articles.ai-quality.optimization.candidate',
-                'admin.articles.editor.titles',
+                'admin.articles.editor.titles', 'admin.brand-diagnoses.status',
                 'admin.ai-prompts.test-options', 'admin.ai-prompts.test', 'admin.ai-prompts.tests.*',
                 'admin.distribution.sync-settings*.preview',
                 'admin.enterprise-knowledge.status', 'admin.site-settings.theme-replications.status',

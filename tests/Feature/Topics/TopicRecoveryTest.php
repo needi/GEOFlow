@@ -19,9 +19,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class TopicRecoveryTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     public function test_expired_run_reuses_persisted_output_without_another_model_call(): void

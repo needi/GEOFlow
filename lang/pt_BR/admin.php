@@ -89,6 +89,7 @@ return array_replace_recursive($base, [
         'group_distribution' => 'Distribuição',
         'group_system' => 'Sistema',
         'data_center' => 'Central de dados',
+        'brand_diagnosis' => 'Diagnóstico de marca',
         'dashboard' => 'Painel',
         'tasks' => 'Tarefas',
         'articles' => 'Artigos',

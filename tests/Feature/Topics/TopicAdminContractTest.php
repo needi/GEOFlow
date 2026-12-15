@@ -23,9 +23,12 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class TopicAdminContractTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     public function test_csv_header_mapping_preserves_metadata_and_binds_the_request_key(): void
@@ -231,7 +234,7 @@ class TopicAdminContractTest extends TestCase
         Queue::fake();
         $actor = $this->actor();
         $topic = app(TopicService::class)->create('primary', ['title' => 'GEO valid'], $actor->id);
-        $this->actingAs($actor, 'admin')->post(route('admin.topics.bulk'), ['site' => 'primary', 'topic_ids' => [$topic->id, 99999], 'versions' => [$topic->id => ['draft' => 1], 99999 => ['draft' => 1]], 'request_id' => (string) Str::uuid(), 'action' => 'generate', 'model_id' => $this->model($actor)->id])->assertRedirect();
+        $this->actingAs($actor, 'admin')->post(route('admin.topics.bulk'), ['site' => 'primary', 'topic_ids' => [$topic->id, 99999], 'project_id' => $this->geoProjectId(), 'versions' => [$topic->id => ['draft' => 1], 99999 => ['draft' => 1]], 'request_id' => (string) Str::uuid(), 'action' => 'generate', 'model_id' => $this->model($actor)->id])->assertRedirect();
         $batch = TopicImportBatch::query()->sole();
         $this->assertSame('pending', $batch->rows[0]['status']);
         $this->assertSame('failed', $batch->rows[1]['status']);

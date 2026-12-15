@@ -41,6 +41,7 @@ use App\Services\Site\UrlChangeGuard;
 use App\Services\Site\UrlChangeInspector;
 use App\Support\Admin\ArticleAiQualityProgressPresenter;
 use App\Support\AdminWeb;
+use App\Support\GeoFlow\GeoProjectContext;
 use App\Support\GeoFlow\AiQualityRetrievalMode;
 use App\Support\GeoFlow\ArticleWorkflow;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -58,6 +59,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
@@ -96,7 +98,9 @@ class ArticleController extends Controller
      */
     public function index(Request $request): View
     {
+        $project = GeoProjectContext::current($request);
         $filters = $this->buildFilters($request);
+        $filters['geo_project_id'] = (int) $project->id;
         $articles = $this->queryArticles($filters);
         $articles->getCollection()->each(function (Article $article): void {
             $article->setAttribute('workflow_summary', app(ArticlePublicationEligibilityService::class)->evaluate($article));
@@ -110,11 +114,12 @@ class ArticleController extends Controller
             'activeMenu' => 'articles',
             'adminSiteName' => AdminWeb::siteName(),
             'articles' => $articles,
-            'stats' => $isTrashView ? $this->loadTrashStats() : $this->loadStats(),
+            'project' => $project,
+            'stats' => $isTrashView ? $this->loadTrashStats((int) $project->id) : $this->loadStats((int) $project->id),
             'filters' => $filters,
             'tasks' => $this->loadTaskOptions(),
             'authors' => $this->loadAuthorOptions(),
-            'distributionChannels' => $this->loadDistributionChannelOptions(),
+            'distributionChannels' => $this->loadDistributionChannelOptions($project->id),
             'articlesI18n' => $this->articlesI18n(),
             'isTrashView' => $isTrashView,
             'trashI18n' => $this->trashI18n(),
@@ -132,6 +137,10 @@ class ArticleController extends Controller
     {
         $riskOverrideReason = $this->validateRiskOverrideReason($request);
         $articleIds = $this->extractArticleIds($request);
+        if ($articleIds !== []) {
+            $project = GeoProjectContext::current($request);
+            $this->assertArticlesInProject($articleIds, (int) $project->id);
+        }
         if (empty($articleIds)) {
             throw ValidationException::withMessages(['article_ids' => __('admin.articles.message.select_articles')]);
         }
@@ -152,6 +161,10 @@ class ArticleController extends Controller
     {
         $riskOverrideReason = $this->validateRiskOverrideReason($request);
         $articleIds = $this->extractArticleIds($request);
+        if ($articleIds !== []) {
+            $project = GeoProjectContext::current($request);
+            $this->assertArticlesInProject($articleIds, (int) $project->id);
+        }
         if (empty($articleIds)) {
             throw ValidationException::withMessages(['article_ids' => __('admin.articles.message.select_articles')]);
         }
@@ -171,6 +184,10 @@ class ArticleController extends Controller
     public function batchDelete(Request $request): RedirectResponse
     {
         $articleIds = $this->extractArticleIds($request);
+        if ($articleIds !== []) {
+            $project = GeoProjectContext::current($request);
+            $this->assertArticlesInProject($articleIds, (int) $project->id);
+        }
         if (empty($articleIds)) {
             return back()->withErrors(__('admin.articles.message.select_articles'));
         }
@@ -184,8 +201,19 @@ class ArticleController extends Controller
 
     public function prepareMarkdownExport(ExportArticlesMarkdownRequest $request): JsonResponse
     {
+        $project = GeoProjectContext::current($request);
         $adminId = $this->authenticatedAdminId($request);
         $articleIds = $request->articleIds();
+        // 导出是对用户选择的一步校验：已删除/不存在的文章给 422 提示，而不是把整步 404 掉。
+        $exportable = Article::query()
+            ->whereIn('id', $articleIds)
+            ->where('geo_project_id', (int) $project->id)
+            ->count();
+        if ($exportable !== count(array_unique($articleIds))) {
+            throw ValidationException::withMessages([
+                'article_ids' => __('admin.articles.export.errors.invalid_selection'),
+            ]);
+        }
         $adminLock = Cache::lock(
             'geoflow:article-markdown-export:admin:'.$adminId,
             ArticleMarkdownExportService::BUILD_LOCK_SECONDS,
@@ -215,7 +243,7 @@ class ArticleController extends Controller
             }
             $capacityLockAcquired = true;
 
-            $export = $this->articleMarkdownExportService->prepare($adminId, $articleIds);
+            $export = $this->articleMarkdownExportService->prepare($adminId, $articleIds, (int) $project->id);
             $expiresAt = now()->addMinutes(ArticleMarkdownExportService::DOWNLOAD_TTL_MINUTES);
             $downloadUrl = AdminWeb::appPath(
                 URL::temporarySignedRoute(
@@ -279,6 +307,7 @@ class ArticleController extends Controller
 
     public function downloadMarkdownExport(Request $request, string $exportToken): BinaryFileResponse
     {
+        $project = GeoProjectContext::current($request);
         $adminId = $this->authenticatedAdminId($request);
         $owner = filter_var($request->query('owner'), FILTER_VALIDATE_INT, [
             'options' => ['min_range' => 1, 'max_range' => PHP_INT_MAX],
@@ -305,16 +334,19 @@ class ArticleController extends Controller
      */
     public function batchRestore(Request $request): RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
         $articleIds = $this->extractArticleIds($request);
+        $this->assertArticlesInProject($articleIds, (int) $project->id, true);
         if (empty($articleIds)) {
             return back()->withErrors(__('admin.articles.message.select_articles'));
         }
 
         try {
             $adminId = $this->authenticatedAdminId($request);
-            $count = DB::transaction(function () use ($articleIds, $adminId): int {
+            $count = DB::transaction(function () use ($articleIds, $adminId, $project): int {
                 $articles = Article::onlyTrashed()
                     ->whereIn('id', $articleIds)
+                    ->where('geo_project_id', $project->id)
                     ->orderBy('id')
                     ->lockForUpdate()
                     ->get();
@@ -351,20 +383,23 @@ class ArticleController extends Controller
      */
     public function batchForceDelete(Request $request): RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
         $request->validate([
             'article_ids' => ['array', 'max:'.self::MAX_BATCH_DELETE_ARTICLES],
             'article_ids.*' => ['bail', 'integer', 'min:1', 'distinct'],
         ]);
 
         $articleIds = $this->extractArticleIds($request);
+        $this->assertArticlesInProject($articleIds, (int) $project->id, true);
         if (empty($articleIds)) {
             return back()->withErrors(__('admin.articles.message.select_articles'));
         }
 
         try {
-            $count = DB::transaction(function () use ($articleIds): int {
+            $count = DB::transaction(function () use ($articleIds, $project): int {
                 $models = Article::onlyTrashed()
                     ->whereIn('id', $articleIds)
+                    ->where('geo_project_id', $project->id)
                     ->orderBy('id')
                     ->lockForUpdate()
                     ->get();
@@ -386,11 +421,12 @@ class ArticleController extends Controller
     /**
      * 清空文章垃圾箱（全部永久删除）。
      */
-    public function emptyTrash(): RedirectResponse
+    public function emptyTrash(Request $request): RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
         try {
             $total = DB::transaction(
-                static fn (): int => (int) Article::onlyTrashed()->forceDelete(),
+                static fn (): int => (int) Article::onlyTrashed()->where('geo_project_id', $project->id)->forceDelete(),
             );
 
             if ($total === 0) {
@@ -410,10 +446,12 @@ class ArticleController extends Controller
      */
     public function restore(Request $request, int $articleId): RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
         $adminId = $this->authenticatedAdminId($request);
-        DB::transaction(function () use ($articleId, $adminId): void {
+        DB::transaction(function () use ($articleId, $adminId, $project): void {
             $article = Article::onlyTrashed()
                 ->whereKey($articleId)
+                ->where('geo_project_id', $project->id)
                 ->lockForUpdate()
                 ->firstOrFail();
             $article->restore();
@@ -439,12 +477,14 @@ class ArticleController extends Controller
     /**
      * 永久删除单篇已删除文章。
      */
-    public function forceDelete(int $articleId): RedirectResponse
+    public function forceDelete(Request $request, int $articleId): RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
         try {
-            DB::transaction(function () use ($articleId): void {
+            DB::transaction(function () use ($articleId, $project): void {
                 $article = Article::onlyTrashed()
                     ->whereKey($articleId)
+                    ->where('geo_project_id', $project->id)
                     ->lockForUpdate()
                     ->firstOrFail();
                 $article->forceDelete();
@@ -465,6 +505,7 @@ class ArticleController extends Controller
      */
     public function create(Request $request): View
     {
+        $project = GeoProjectContext::current($request);
         return view('admin.articles.form', [
             'pageTitle' => __('admin.article_create.page_title'),
             'activeMenu' => 'articles',
@@ -490,7 +531,7 @@ class ArticleController extends Controller
 
         try {
             $adminId = $this->authenticatedAdminId($request);
-            $gateRejection = DB::transaction(function () use (&$article, $payload, $adminId): ArticleRiskGateException|ArticleAiQualityGateException|null {
+            $gateRejection = DB::transaction(function () use (&$article, $payload, $adminId, $request): ArticleRiskGateException|ArticleAiQualityGateException|null {
                 $sourceTitle = null;
                 if ((int) ($payload['source_title_id'] ?? 0) > 0) {
                     $candidate = Title::query()
@@ -503,6 +544,7 @@ class ArticleController extends Controller
                 }
 
                 $article = Article::query()->create([
+                    'geo_project_id' => (int) GeoProjectContext::current($request)->id,
                     'title' => $payload['title'],
                     'slug' => ArticleWorkflow::generateUniqueSlug($payload['title']),
                     'content' => $payload['content'],
@@ -560,6 +602,7 @@ class ArticleController extends Controller
      */
     public function edit(Request $request, int $articleId): View|RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
         $article = Article::query()
             ->with([
                 'task',
@@ -572,6 +615,7 @@ class ArticleController extends Controller
                 'latestAiQualityCheck.aiModel:id,name',
             ])
             ->whereKey($articleId)
+            ->where('geo_project_id', $project->id)
             ->firstOrFail();
 
         $aiQualityCheck = $article->latestAiQualityCheck;
@@ -634,13 +678,14 @@ class ArticleController extends Controller
      */
     public function recheckRisk(Request $request, int $articleId): RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
         $adminId = $this->authenticatedAdminId($request);
-        $hasRiskAlert = DB::transaction(function () use ($articleId, $adminId): bool {
-            $taskId = Article::query()->whereKey($articleId)->value('task_id');
+        $hasRiskAlert = DB::transaction(function () use ($articleId, $adminId, $project): bool {
+            $taskId = Article::query()->whereKey($articleId)->where('geo_project_id', $project->id)->value('task_id');
             if ($taskId) {
                 Task::withTrashed()->whereKey($taskId)->lockForUpdate()->first();
             }
-            $article = Article::query()->whereKey($articleId)->lockForUpdate()->firstOrFail();
+            $article = Article::query()->whereKey($articleId)->where('geo_project_id', $project->id)->lockForUpdate()->firstOrFail();
             $scan = $article->latestRiskScan()->first();
             if ($scan === null || ! $this->articleRiskScanner->isFresh($article, $scan)) {
                 $scan = $this->articleRiskScanner->record($article, 'admin_recheck', $adminId);
@@ -663,7 +708,8 @@ class ArticleController extends Controller
      */
     public function recheckAiQuality(Request $request, int $articleId): RedirectResponse
     {
-        $article = Article::query()->with('task')->whereKey($articleId)->firstOrFail();
+        $project = GeoProjectContext::current($request);
+        $article = Article::query()->with('task')->whereKey($articleId)->where('geo_project_id', $project->id)->firstOrFail();
 
         try {
             $this->articleAiQualityInspectionService->requestManualInspection(
@@ -688,11 +734,13 @@ class ArticleController extends Controller
     /**
      * 返回当前文章最新 AI 质检的真实执行进度。
      */
-    public function aiQualityStatus(int $articleId): JsonResponse
+    public function aiQualityStatus(Request $request, int $articleId): JsonResponse
     {
+        $project = GeoProjectContext::current($request);
         $article = Article::query()
             ->with('latestAiQualityCheck')
             ->whereKey($articleId)
+            ->where('geo_project_id', $project->id)
             ->firstOrFail();
 
         $snapshot = $this->articleAiQualityProgressPresenter->snapshot($article->latestAiQualityCheck);
@@ -703,9 +751,10 @@ class ArticleController extends Controller
             ->header('Cache-Control', 'no-cache, private, no-store, max-age=0, must-revalidate');
     }
 
-    public function retryAiQualityWorkflow(int $articleId): RedirectResponse
+    public function retryAiQualityWorkflow(Request $request, int $articleId): RedirectResponse
     {
-        $article = Article::query()->with('latestAiQualityCheck')->whereKey($articleId)->firstOrFail();
+        $project = GeoProjectContext::current($request);
+        $article = Article::query()->with('latestAiQualityCheck')->whereKey($articleId)->where('geo_project_id', $project->id)->firstOrFail();
         $check = $article->latestAiQualityCheck;
         if (! $check || ! $this->articleAiQualityInspectionService->retryCompletedWorkflow($check)) {
             return back()->withErrors(__('admin.articles.ai_quality.workflow_retry_unavailable'));
@@ -732,6 +781,8 @@ class ArticleController extends Controller
      */
     public function overrideAiQuality(Request $request, int $articleId): RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
+        abort_unless(Article::query()->whereKey($articleId)->where('geo_project_id', $project->id)->exists(), 404);
         $validated = $request->validate([
             'ai_quality_override_reason' => ['required', 'string', 'min:4', 'max:1000'],
         ]);
@@ -766,8 +817,9 @@ class ArticleController extends Controller
      */
     public function update(Request $request, int $articleId): RedirectResponse
     {
+        $project = GeoProjectContext::current($request);
         $runAiQualityAfterSave = $request->boolean('run_ai_quality_after_save');
-        $article = Article::query()->whereKey($articleId)->firstOrFail();
+        $article = Article::query()->whereKey($articleId)->where('geo_project_id', $project->id)->firstOrFail();
         $payload = $this->validateArticleForm($request, true, (bool) $article->is_ai_generated);
         app(UrlChangeGuard::class)->article($article, $payload, $request->user('admin'));
         $canManageProtectedWorkflows = $request->user('admin')?->canManageProtectedWorkflows() === true;
@@ -780,11 +832,11 @@ class ArticleController extends Controller
 
         try {
             $adminId = $this->authenticatedAdminId($request);
-            $gateRejection = DB::transaction(function () use (&$article, $payload, $adminId, $runAiQualityAfterSave, $canManageProtectedWorkflows): ArticleRiskGateException|ArticleAiQualityGateException|null {
+            $gateRejection = DB::transaction(function () use (&$article, $payload, $adminId, $runAiQualityAfterSave, $canManageProtectedWorkflows, $project): ArticleRiskGateException|ArticleAiQualityGateException|null {
                 if ($article->task_id) {
                     Task::withTrashed()->whereKey($article->task_id)->lockForUpdate()->first();
                 }
-                $lockedArticle = Article::query()->whereKey($article->id)->lockForUpdate()->firstOrFail();
+                $lockedArticle = Article::query()->whereKey($article->id)->where('geo_project_id', $project->id)->lockForUpdate()->firstOrFail();
                 if (isset($payload['workflow_version']) && (int) $payload['workflow_version'] !== (int) $lockedArticle->workflow_version) {
                     throw new \RuntimeException('workflow_version_conflict');
                 }
@@ -1067,6 +1119,7 @@ class ArticleController extends Controller
         $query = ($filters['trashed'] ?? false)
             ? Article::onlyTrashed()
             : Article::query();
+        $query->where('geo_project_id', (int) ($filters['geo_project_id'] ?? 0));
 
         $query->with([
             'task',
@@ -1181,9 +1234,9 @@ class ArticleController extends Controller
     /**
      * @return array{total: int, published: int, draft: int, pending_review: int, observed: int, today: int}
      */
-    private function loadStats(): array
+    private function loadStats(?int $projectId = null): array
     {
-        $baseQuery = Article::query();
+        $baseQuery = Article::query()->where('geo_project_id', $projectId ?? 0);
 
         return [
             'total' => (clone $baseQuery)->count(),
@@ -1198,20 +1251,21 @@ class ArticleController extends Controller
     /**
      * @return array{trashed_total: int}
      */
-    private function loadTrashStats(): array
+    private function loadTrashStats(?int $projectId = null): array
     {
         return [
-            'trashed_total' => Article::onlyTrashed()->count(),
+            'trashed_total' => Article::onlyTrashed()->where('geo_project_id', $projectId ?? 0)->count(),
         ];
     }
 
     /**
      * @return array<int, array{id: int, name: string, domain: string, status: string}>
      */
-    private function loadDistributionChannelOptions(): array
+    private function loadDistributionChannelOptions(int $projectId): array
     {
         try {
             return DistributionChannel::query()
+                ->whereHas('hostedSiteProfile', fn ($query) => $query->where('geo_project_id', $projectId))
                 ->select(['id', 'name', 'domain', 'status'])
                 ->orderByRaw("CASE WHEN status = 'active' THEN 0 ELSE 1 END")
                 ->orderBy('name')
@@ -1258,6 +1312,7 @@ class ArticleController extends Controller
     {
         try {
             return Task::query()
+                ->where('geo_project_id', GeoProjectContext::current(request())->id)
                 ->select(['id', 'name'])
                 ->orderBy('name')
                 ->get()
@@ -1543,6 +1598,13 @@ class ArticleController extends Controller
     /**
      * @return array<int, int>
      */
+    private function assertArticlesInProject(array $articleIds, int $projectId, bool $trashed = false): void
+    {
+        $query = $trashed ? Article::onlyTrashed() : Article::query();
+        $found = $query->whereIn('id', $articleIds)->where('geo_project_id', $projectId)->count();
+        abort_unless($found === count(array_unique($articleIds)), 404);
+    }
+
     private function extractArticleIds(Request $request): array
     {
         return collect($request->input('article_ids', []))
@@ -1591,7 +1653,8 @@ class ArticleController extends Controller
             'workflow_versions' => ['sometimes', 'array'],
             'workflow_versions.*' => ['integer', 'min:0'],
         ]);
-        $articles = Article::query()->whereIn('id', $articleIds)->get()->keyBy('id');
+        $projectId = (int) GeoProjectContext::current($request)->id;
+        $articles = Article::query()->whereIn('id', $articleIds)->where('geo_project_id', $projectId)->get()->keyBy('id');
         $totals = ['total' => count($articleIds), 'success' => 0, 'unchanged' => 0, 'blocked' => 0, 'conflict' => 0, 'failed' => 0];
         $results = [];
         foreach ($articleIds as $articleId) {
@@ -1632,7 +1695,7 @@ class ArticleController extends Controller
                     report($exception);
                     $result['reason'] = 'action_failed';
                 }
-                $current = Article::query()->find($articleId);
+                $current = Article::query()->where('geo_project_id', $projectId)->find($articleId);
                 $result['actual_state'] = $current instanceof Article ? $this->articleActionState($current) : null;
             }
             $reasonKey = 'article_workflow.reason.'.$result['reason'];
@@ -1664,9 +1727,11 @@ class ArticleController extends Controller
      */
     private function handleBatchDelete(array $articleIds, int $adminId): RedirectResponse
     {
-        DB::transaction(function () use ($articleIds, $adminId): void {
+        $projectId = (int) GeoProjectContext::current(request())->id;
+        DB::transaction(function () use ($articleIds, $adminId, $projectId): void {
             $articles = Article::query()
                 ->whereIn('id', $articleIds)
+                ->where('geo_project_id', $projectId)
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get();

@@ -73,6 +73,23 @@
                     :page-title="trim($__env->yieldContent('topbar-title')) ?: ($pageIdentity['title'] ?? null)"
                     :page-icon="trim($__env->yieldContent('topbar-icon')) ?: ($pageIdentity['icon'] ?? null)"
                 />
+                @if (($geoProjectOptions ?? collect())->isNotEmpty())
+                    <div class="border-b border-gray-200 bg-white px-4 py-2 sm:px-6">
+                        <form method="post" action="{{ route('admin.geo.projects.select') }}" class="flex max-w-xl items-center gap-3">
+                            @csrf
+                            @if(in_array(request()->route()?->getName(), \App\Support\GeoFlow\GeoProjectContext::SWITCHABLE_ROUTES, true))
+                                <input type="hidden" name="return_route" value="{{ request()->route()->getName() }}">
+                            @endif
+                            <label for="geo-project-switcher" class="shrink-0 text-sm font-medium text-gray-700">运营项目</label>
+                            <select id="geo-project-switcher" name="project_id" class="block w-full max-w-sm rounded-md border-gray-300 py-1.5 text-sm" onchange="this.form.submit()">
+                                <option value="" disabled @selected(! $geoProjectCurrentId)>选择项目</option>
+                                @foreach ($geoProjectOptions as $projectOption)
+                                    <option value="{{ $projectOption->id }}" @selected((int) $geoProjectCurrentId === (int) $projectOption->id)>{{ $projectOption->name }}{{ $projectOption->hosted_site_exists ? '' : '（未绑定站点）' }}</option>
+                                @endforeach
+                            </select>
+                        </form>
+                    </div>
+                @endif
                 <main class="gf-main" id="main-content">
                     @if (!empty($uiV3['show_settings_navigation']))
                         <x-admin.v3.settings-subnav :items="$uiV3['settings_navigation'] ?? []" />

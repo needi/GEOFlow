@@ -149,15 +149,21 @@ class DistributionOrchestrator
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $requestedHostedCount = DistributionChannel::query()
+            $requestedHostedIds = DistributionChannel::query()
                 ->whereIn('id', array_keys($activeIds->all()))
                 ->where('channel_type', DistributionChannel::TYPE_HOSTED_SITE)
-                ->count();
-            if ($requestedHostedCount > 1) {
+                ->pluck('id');
+            if ($requestedHostedIds->count() > 1) {
                 throw new \DomainException('Phase one allows one hosted site per task.');
             }
-            if ($requestedHostedCount === 1 && (string) $lockedTask->publish_scope !== 'distribution_only') {
+            if ($requestedHostedIds->isNotEmpty() && (string) $lockedTask->publish_scope !== 'distribution_only') {
                 throw new \DomainException('Hosted site tasks require distribution_only publish scope.');
+            }
+            if ($requestedHostedIds->isNotEmpty()) {
+                $profile = HostedSiteProfile::query()->where('distribution_channel_id', $requestedHostedIds->first())->lockForUpdate()->first();
+                if ($profile === null || $profile->geo_project_id !== $lockedTask->geo_project_id) {
+                    throw new \DomainException('The hosted site must belong to the task project.');
+                }
             }
 
             $syncPayload = [];

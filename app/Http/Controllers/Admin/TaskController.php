@@ -33,6 +33,7 @@ use App\Services\Topics\TopicImportRows;
 use App\Services\Topics\TopicTaskProgress;
 use App\Services\Topics\TopicTaskService;
 use App\Support\AdminWeb;
+use App\Support\GeoFlow\GeoProjectContext;
 use App\Support\GeoFlow\AiQualityRetrievalMode;
 use App\Support\TopicAdminContext;
 use Illuminate\Http\JsonResponse;
@@ -91,6 +92,7 @@ class TaskController extends Controller
      */
     public function index(Request $request): View
     {
+        $projectId = (int) (GeoProjectContext::current($request)->id);
         $page = $this->positiveIntegerQuery($request, 'page');
         $trashPage = $this->positiveIntegerQuery($request, 'trash_page');
         $trashSnapshotId = $this->taskTrashSnapshotQuery($request);
@@ -99,6 +101,7 @@ class TaskController extends Controller
             $overview = $this->taskMonitoringQueryService->buildAdminOverview(
                 $page,
                 50,
+                $projectId,
             );
             $tasks = $this->decorateTaskManageability($overview['tasks']);
             $workers = $overview['worker_overview'];
@@ -335,6 +338,7 @@ class TaskController extends Controller
      */
     public function create(Request $request): View
     {
+        GeoProjectContext::current($request);
         if ($request->input('content_type') === 'topic' || old('content_type') === 'topic') {
             return $this->topicForm($request);
         }
@@ -371,6 +375,9 @@ class TaskController extends Controller
 
         $payload = $this->validateTaskForm($request);
         $taskData = $this->buildTaskPayload($request, $payload);
+        $project = GeoProjectContext::current($request);
+        $taskData['geo_project_id'] = (int) $project->id;
+        $request->attributes->set('geo_project_id', (int) $project->id);
         $channelIds = $this->selectedDistributionChannelIds($request);
         $this->validateHostedChannelContract($taskData, $channelIds);
 
@@ -381,10 +388,17 @@ class TaskController extends Controller
                     $taskData,
                     (int) auth('admin')->id(),
                 );
+                if (Schema::hasColumn('tasks', 'geo_project_id')) {
+                    $createdTaskId = (int) ($createdTask['id'] ?? 0);
+                    if ($createdTaskId > 0) {
+                        Task::query()->whereKey($createdTaskId)->update(['geo_project_id' => (int) $taskData['geo_project_id']]);
+                        Task::query()->whereKey($createdTaskId)->update(['updated_at' => now()]);
+                    }
+                }
                 $createdTaskId = (int) ($createdTask['id'] ?? 0);
                 if ($createdTaskId) {
                     $this->distributionOrchestrator->syncTaskChannels(
-                        Task::query()->whereKey($createdTaskId)->firstOrFail(),
+                        Task::query()->where('geo_project_id', (int) $taskData['geo_project_id'])->whereKey($createdTaskId)->firstOrFail(),
                         $channelIds
                     );
                 }
@@ -414,7 +428,8 @@ class TaskController extends Controller
     public function edit(int $taskId): View|RedirectResponse
     {
         $this->assertCanManageHostedTask($taskId);
-        $topicTask = Task::query()->findOrFail($taskId);
+        $project = GeoProjectContext::current(request());
+        $topicTask = Task::query()->where('geo_project_id', $project->id)->findOrFail($taskId);
         if ($topicTask->content_type === 'topic') {
             return $this->topicForm(request(), $topicTask);
         }
@@ -425,7 +440,7 @@ class TaskController extends Controller
             return redirect()->route('admin.tasks.index')->withErrors($e->getMessage());
         }
 
-        $taskModel = Task::query()->whereKey($taskId)->firstOrFail();
+        $taskModel = Task::query()->where('geo_project_id', $project->id)->whereKey($taskId)->firstOrFail();
         $formOptions = $this->loadTaskFormOptions($this->authenticatedAdmin(), $taskModel);
 
         return view('admin.tasks.form', [
@@ -488,7 +503,8 @@ class TaskController extends Controller
     public function update(Request $request, int $taskId): RedirectResponse
     {
         $this->assertCanManageHostedTask($taskId);
-        $existing = Task::query()->findOrFail($taskId);
+        $project = GeoProjectContext::current($request);
+        $existing = Task::query()->where('geo_project_id', $project->id)->findOrFail($taskId);
         if ($request->filled('content_type') && $request->input('content_type') !== ($existing->content_type ?: 'article')) {
             throw ValidationException::withMessages(['content_type' => '任务类型保持不变，请创建新任务。']);
         }
@@ -518,7 +534,7 @@ class TaskController extends Controller
                     $this->canManageHostedTask(),
                     (int) auth('admin')->id(),
                 );
-                $task = Task::query()->whereKey($taskId)->firstOrFail();
+                $task = Task::query()->where('geo_project_id', (int) GeoProjectContext::current(request())->id)->whereKey($taskId)->firstOrFail();
                 $this->distributionOrchestrator->syncTaskChannels($task, $channelIds);
             });
         } catch (DistributionTaskRevisionMismatch $e) {
@@ -546,10 +562,17 @@ class TaskController extends Controller
      */
     public function healthCheck(Request $request): JsonResponse
     {
+        $projectId = null;
+        try {
+            $projectId = (int) GeoProjectContext::current($request)->id;
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) {
+            // Monitoring is global when no valid project is selected.
+        }
         try {
             $overview = $this->taskMonitoringQueryService->buildAdminOverview(
                 max(1, $request->integer('page', 1)),
                 50,
+                $projectId,
             );
 
             return response()->json([
@@ -591,6 +614,7 @@ class TaskController extends Controller
 
         try {
             $taskId = (int) $payload['task_id'];
+            $this->assertCanManageHostedTask($taskId);
             $result = $payload['action'] === 'start'
                 ? $this->taskLifecycleService->startTask(
                     $taskId,
@@ -630,17 +654,19 @@ class TaskController extends Controller
     /**
      * @return list<array<string, mixed>>
      */
-    private function loadTasks(): array
+    private function loadTasks(Request $request): array
     {
-        return $this->taskMonitoringQueryService->buildTaskSnapshot();
+        $project = GeoProjectContext::current($request);
+        return $this->taskMonitoringQueryService->listTasksPaginated(1, 100, [], null, (int) $project->id)['items'];
     }
 
     /**
      * @return array{0: list<array<string, mixed>>, 1: array<string,int>, 2: list<array<string,mixed>>}
      */
-    private function loadRuntimePanels(): array
+    private function loadRuntimePanels(Request $request): array
     {
-        $overview = $this->taskMonitoringQueryService->buildAdminOverview();
+        $projectId = (int) GeoProjectContext::current($request)->id;
+        $overview = $this->taskMonitoringQueryService->buildAdminOverview(1, 50, $projectId);
 
         return [
             $overview['worker_overview'],
@@ -1264,12 +1290,15 @@ class TaskController extends Controller
 
     private function assertCanManageHostedTask(int $taskId): void
     {
+        $project = GeoProjectContext::current(request());
+        abort_unless(Task::query()->whereKey($taskId)->where('geo_project_id', $project->id)->exists(), 404);
         if (auth('admin')->user()?->isSuperAdmin() === true) {
             return;
         }
 
         $hasHostedChannel = Task::query()
             ->whereKey($taskId)
+            ->where('geo_project_id', $project->id)
             ->where(fn ($query) => $query->whereHas('distributionChannels', fn ($channels) => $channels->where(
                 'channel_type', DistributionChannel::TYPE_HOSTED_SITE
             ))->orWhere(fn ($topics) => $topics->where('content_type', 'topic')->where('target_site_key', '!=', 'primary')))
@@ -1345,7 +1374,8 @@ class TaskController extends Controller
      */
     private function taskDistributionChannelIds(int $taskId): array
     {
-        $task = Task::query()->whereKey($taskId)->first();
+        $projectId = (int) GeoProjectContext::current(request())->id;
+        $task = Task::query()->where('geo_project_id', $projectId)->whereKey($taskId)->first();
         if (! $task) {
             return [];
         }
@@ -1361,8 +1391,10 @@ class TaskController extends Controller
      */
     private function taskKnowledgeBaseIds(int $taskId, ?int $legacyKnowledgeBaseId = null): array
     {
+        $projectId = (int) GeoProjectContext::current(request())->id;
         if (Schema::hasTable('task_knowledge_bases')) {
             $ids = Task::query()
+                ->where('geo_project_id', $projectId)
                 ->whereKey($taskId)
                 ->first()
                 ?->knowledgeBases()

@@ -13,9 +13,12 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class ReconcileArticleWorkflowCommandTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     private array $paths = [];
@@ -120,6 +123,7 @@ class ReconcileArticleWorkflowCommandTest extends TestCase
     {
         Queue::fake();
         $admin = Admin::query()->create(['username' => 'recovery-policy-probe', 'password' => 'secret', 'role' => 'admin', 'status' => 'active']);
+        $this->geoProjectFor($admin);
         $token = $admin->createToken('probe', ['articles:read', 'articles:write', 'articles:publish'])->plainTextToken;
         $task = Task::query()->create(['name' => 'Recovery policy task', 'need_review' => 0, 'ai_quality_enabled' => false, 'status' => 'paused', 'publish_scope' => 'local_only']);
         $article = Article::query()->create(['title' => 'Recovery policy article', 'slug' => 'recovery-policy-probe', 'content' => 'Factual text.', 'task_id' => $task->id,
@@ -132,7 +136,7 @@ class ReconcileArticleWorkflowCommandTest extends TestCase
             $manifest['items'][0]['reviewed'] = true;
             $manifest['items'][0]['release_hold'] = true;
             file_put_contents($path, json_encode($manifest));
-            $this->withToken($token)->patchJson('/api/v1/articles/'.$article->id, [
+            $this->withToken($token)->patchJson('/api/v1/articles/'.$article->id.'?project_id='.$this->geoProjectId(), [
                 'ai_quality_retrieval_mode_override' => null, 'config_version' => 1, 'workflow_version' => (int) $article->workflow_version,
             ])->assertOk();
             $this->assertSame(2, (int) $article->fresh()->ai_quality_policy_version);

@@ -21,11 +21,19 @@ use App\Services\GeoFlow\DistributionOrchestrator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 class ArticleHumanWorkflowActionsTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpWithGeoProjectContext();
+    }
 
     public function test_batch_review_records_approval_without_publishing_a_task_article(): void
     {
@@ -44,19 +52,50 @@ class ArticleHumanWorkflowActionsTest extends TestCase
         $this->assertDatabaseHas('article_reviews', ['article_id' => $article->id, 'admin_id' => $admin->id, 'review_status' => 'approved']);
     }
 
-    public function test_batch_result_accounts_for_unique_missing_blocked_and_unchanged_articles(): void
+    public function test_batch_result_accounts_for_unique_blocked_and_unchanged_articles(): void
     {
         Queue::fake();
-        $approved = $this->article(['review_status' => 'approved', 'status' => 'published', 'published_at' => now()]);
-        $pending = $this->article();
-        $response = $this->actingAs($this->admin(), 'admin')->postJson(route('admin.articles.batch.update-status'), [
-            'article_ids' => [$approved->id, $pending->id, $pending->id, 999999], 'new_status' => 'published',
-        ])->assertOk()->assertJsonCount(3, 'results')->assertJsonPath('totals.total', 3);
-        $this->assertSame(3, array_sum(array_intersect_key($response->json('totals'), array_flip(['success', 'unchanged', 'blocked', 'conflict', 'failed']))));
+        $admin = $this->admin();
+        $project = $this->geoProjectFor($admin);
+        $approved = $this->article(['geo_project_id' => $project->id, 'review_status' => 'approved', 'status' => 'published', 'published_at' => now()]);
+        $pending = $this->article(['geo_project_id' => $project->id]);
+        $response = $this->actingAs($admin, 'admin')->postJson(route('admin.articles.batch.update-status', ['project_id' => $project->id]), [
+            'article_ids' => [$approved->id, $pending->id, $pending->id], 'new_status' => 'published',
+        ])->assertOk()->assertJsonCount(2, 'results')->assertJsonPath('totals.total', 2);
+        $this->assertSame(2, array_sum(array_intersect_key($response->json('totals'), array_flip(['success', 'unchanged', 'blocked', 'conflict', 'failed']))));
+        $this->assertSame('unchanged', $response->json('results.0.status'));
         $this->assertSame('blocked', $response->json('results.1.status'));
-        $this->assertSame('failed', $response->json('results.2.status'));
         $this->assertSame('pending', $pending->fresh()->review_status);
         $this->assertSame('draft', $pending->fresh()->status);
+    }
+
+    public function test_batch_status_and_review_reject_missing_or_foreign_articles_without_partial_writes(): void
+    {
+        Queue::fake();
+        $admin = $this->admin();
+        $project = $this->geoProjectFor($admin);
+        $article = $this->article(['geo_project_id' => $project->id]);
+        $otherProject = \App\Models\GeoProject::query()->create([
+            'name' => 'Other workflow project', 'slug' => 'other-workflow-project',
+            'brand_name' => 'Other brand', 'status' => 'active', 'owner_admin_id' => $admin->id,
+        ]);
+        $foreign = $this->article(['geo_project_id' => $otherProject->id]);
+        $before = [$article->fresh()->getAttributes(), $foreign->fresh()->getAttributes()];
+
+        foreach ([
+            ['admin.articles.batch.update-status', ['new_status' => 'published']],
+            ['admin.articles.batch.update-review', ['review_status' => 'approved']],
+        ] as [$route, $payload]) {
+            foreach ([999999, $foreign->id] as $unavailableId) {
+                $this->actingAs($admin, 'admin')->postJson(route($route, ['project_id' => $project->id]), array_merge($payload, [
+                    'article_ids' => [$article->id, $unavailableId],
+                ]))->assertNotFound();
+                $this->assertSame($before, [$article->fresh()->getAttributes(), $foreign->fresh()->getAttributes()]);
+                $this->assertDatabaseCount('article_reviews', 0);
+                $this->assertDatabaseCount('article_distributions', 0);
+            }
+        }
+        Queue::assertNothingPushed();
     }
 
     public function test_batch_rejects_a_stale_workflow_version_and_keeps_the_newer_rejection(): void
@@ -114,19 +153,21 @@ class ArticleHumanWorkflowActionsTest extends TestCase
     {
         Queue::fake();
         $admin = $this->admin();
+        $this->geoProjectFor($admin);
+        $projectId = $this->geoProjectId();
         $token = $admin->createToken('workflow-actions', ['articles:read', 'articles:publish'])->plainTextToken;
         $task = Task::query()->create(['name' => 'Scheduled', 'need_review' => 0, 'ai_quality_enabled' => false]);
         $article = $this->article(['task_id' => $task->id, 'publication_intent' => 'hold']);
 
-        $scheduled = $this->withToken($token)->postJson('/api/v1/articles/'.$article->id.'/schedule', [
+        $scheduled = $this->withToken($token)->postJson('/api/v1/articles/'.$article->id.'/schedule?project_id='.$projectId, [
             'workflow_version' => (int) $article->workflow_version,
         ])->assertOk()->assertJsonPath('data.publication_intent', 'scheduled')->assertJsonPath('data.status', 'draft');
         $version = $scheduled->json('data.workflow_version');
-        $this->withToken($token)->postJson('/api/v1/articles/'.$article->id.'/hold', [
+        $this->withToken($token)->postJson('/api/v1/articles/'.$article->id.'/hold?project_id='.$projectId, [
             'status' => 'private', 'workflow_version' => $version - 1,
         ])->assertConflict();
         $this->assertSame('scheduled', $article->fresh()->publication_intent);
-        $this->withToken($token)->postJson('/api/v1/articles/'.$article->id.'/hold', [
+        $this->withToken($token)->postJson('/api/v1/articles/'.$article->id.'/hold?project_id='.$projectId, [
             'status' => 'private', 'workflow_version' => $version,
         ])->assertOk()->assertJsonPath('data.publication_intent', 'hold')->assertJsonPath('data.status', 'private');
 
@@ -196,9 +237,10 @@ class ArticleHumanWorkflowActionsTest extends TestCase
     {
         Queue::fake();
         $admin = $this->admin();
+        $project = $this->geoProjectFor($admin);
         $article = $this->article(['task_id' => $this->qualityTask()->id]);
         $token = $admin->createToken('quality-only-version', ['articles:read', 'articles:write', 'articles:publish'])->plainTextToken;
-        $this->withToken($token)->patchJson('/api/v1/articles/'.$article->id, [
+        $this->withToken($token)->patchJson('/api/v1/articles/'.$article->id.'?project_id='.$project->id, [
             'ai_quality_retrieval_mode_override' => null,
             'config_version' => max(1, (int) $article->ai_quality_policy_version),
             'workflow_version' => (int) $article->workflow_version,
@@ -211,9 +253,10 @@ class ArticleHumanWorkflowActionsTest extends TestCase
     {
         Queue::fake();
         $admin = $this->admin();
+        $project = $this->geoProjectFor($admin);
         $article = $this->article(['workflow_version' => 5]);
         $token = $admin->createToken('noop-version', ['articles:write'])->plainTextToken;
-        $this->withToken($token)->patchJson('/api/v1/articles/'.$article->id, [
+        $this->withToken($token)->patchJson('/api/v1/articles/'.$article->id.'?project_id='.$project->id, [
             'content' => $article->content, 'workflow_version' => 4,
         ])->assertConflict()->assertJsonPath('error.code', 'workflow_version_conflict');
         $this->assertSame(5, (int) $article->fresh()->workflow_version);
@@ -242,6 +285,7 @@ class ArticleHumanWorkflowActionsTest extends TestCase
     {
         Queue::fake();
         $admin = $this->admin();
+        $project = $this->geoProjectFor($admin);
         $source = Task::query()->create(['name' => 'Source task', 'need_review' => 0, 'ai_quality_enabled' => false]);
         $target = Task::query()->create(['name' => 'Target task', 'need_review' => 0, 'ai_quality_enabled' => false]);
         $article = $this->article(['task_id' => $source->id, 'publication_intent' => 'scheduled']);
@@ -249,7 +293,7 @@ class ArticleHumanWorkflowActionsTest extends TestCase
         $eligibility = app(ArticlePublicationEligibilityService::class);
         $fence = $eligibility->fence($article);
         $token = $admin->createToken('task-rebind-version', ['articles:read', 'articles:write', 'articles:publish'])->plainTextToken;
-        $this->withToken($token)->patchJson('/api/v1/articles/'.$article->id, [
+        $this->withToken($token)->patchJson('/api/v1/articles/'.$article->id.'?project_id='.$project->id, [
             'task_id' => $target->id, 'config_version' => max(1, (int) $article->ai_quality_policy_version), 'workflow_version' => $version,
         ])->assertOk()->assertJsonPath('data.task_id', $target->id);
         $this->assertGreaterThan($version, (int) $article->fresh()->workflow_version);
@@ -334,6 +378,7 @@ class ArticleHumanWorkflowActionsTest extends TestCase
     {
         Queue::fake();
         $admin = $this->admin();
+        $project = $this->geoProjectFor($admin);
         $token = $admin->createToken('review-create', ['articles:write', 'articles:read', 'articles:publish'])->plainTextToken;
         $task = Task::query()->create(['name' => 'publish api failure', 'need_review' => 0, 'ai_quality_enabled' => false, 'status' => 'active', 'schedule_enabled' => 1]);
         $article = $this->article();
@@ -341,12 +386,12 @@ class ArticleHumanWorkflowActionsTest extends TestCase
         $orchestrator->shouldReceive('enqueueForArticle')->once()->andThrow(new \RuntimeException('transient_enqueue_failure'));
         $this->app->instance(DistributionOrchestrator::class, $orchestrator);
         $body = ['title' => 'API enqueue failure', 'content' => $article->content, 'category_id' => $article->category_id, 'author_id' => $article->author_id, 'task_id' => $task->id, 'status' => 'published', 'review_status' => 'approved'];
-        $this->withToken($token)->withHeader('X-Idempotency-Key', 'review-enqueue-after-commit')->postJson('/api/v1/articles', $body)->assertCreated();
+        $this->withToken($token)->withHeader('X-Idempotency-Key', 'review-enqueue-after-commit')->postJson('/api/v1/articles?project_id='.$project->id, $body)->assertCreated();
         $created = Article::query()->where('title', 'API enqueue failure')->firstOrFail();
         $this->assertSame('published', $created->status);
         $this->assertSame('none', $created->publication_intent);
         $this->assertSame(0, $created->distributions()->count());
-        $again = $this->withToken($token)->withHeader('X-Idempotency-Key', 'review-enqueue-after-commit')->postJson('/api/v1/articles', $body);
+        $again = $this->withToken($token)->withHeader('X-Idempotency-Key', 'review-enqueue-after-commit')->postJson('/api/v1/articles?project_id='.$project->id, $body);
         $again->assertCreated();
         $receipt = DistributionLog::query()->where('event', ArticlePublicationDeliveryService::EVENT)->firstOrFail();
         $this->assertSame('pending', data_get($receipt->context, 'status'));

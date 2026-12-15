@@ -45,7 +45,8 @@ class ArticleGeoFlowService
         $page = max(1, $page);
         $perPage = max(1, min(100, $perPage));
 
-        $query = Article::query();
+        $projectId = request()->attributes->get('geo_project_id');
+        $query = Article::query()->when($projectId !== null, fn ($query) => $query->where('geo_project_id', (int) $projectId));
 
         $qualityFilter = trim((string) ($filters['ai_quality_status'] ?? ''));
         if ($qualityFilter !== '') {
@@ -102,14 +103,16 @@ class ArticleGeoFlowService
         $excerpt = $normalized['excerpt'] !== '' ? $normalized['excerpt'] : mb_substr(strip_tags($normalized['content']), 0, 200);
 
         $fallbackWorkflowState = ArticleWorkflow::normalizeState('draft', 'pending');
+        $projectId = request()->attributes->get('geo_project_id');
         $creation = DB::transaction(function () use (
             $normalized,
             $slug,
             $excerpt,
             $fallbackWorkflowState,
             $auditAdminId,
+            $projectId,
         ): array {
-            $this->lockActiveTaskReference($normalized['task_id']);
+            $this->lockActiveTaskReference($normalized['task_id'], $projectId === null ? null : (int) $projectId);
             $this->ensureSlugAvailable($slug);
             $article = Article::query()->create([
                 'title' => $normalized['title'],
@@ -121,6 +124,7 @@ class ArticleGeoFlowService
                 'category_id' => $normalized['category_id'],
                 'author_id' => $normalized['author_id'],
                 'task_id' => $normalized['task_id'],
+                'geo_project_id' => $projectId === null ? null : (int) $projectId,
                 'status' => $fallbackWorkflowState['status'],
                 'review_status' => $fallbackWorkflowState['review_status'],
                 'is_ai_generated' => $normalized['is_ai_generated'],
@@ -186,6 +190,7 @@ class ArticleGeoFlowService
     public function getArticle(int $articleId): array
     {
         $article = Article::query()
+            ->when(request()->attributes->has('geo_project_id'), fn ($query) => $query->where('geo_project_id', (int) request()->attributes->get('geo_project_id')))
             ->with([
                 'task',
                 'author:id,name',
@@ -243,7 +248,10 @@ class ArticleGeoFlowService
     /** @return array<string, mixed> */
     public function getAiQualityStatus(int $articleId): array
     {
-        $article = Article::query()->with('latestAiQualityCheck')->find($articleId);
+        $article = Article::query()
+            ->when(request()->attributes->has('geo_project_id'), fn ($query) => $query->where('geo_project_id', (int) request()->attributes->get('geo_project_id')))
+            ->with('latestAiQualityCheck')
+            ->find($articleId);
         if (! $article) {
             throw new ApiException('article_not_found', '文章不存在', 404);
         }
@@ -1034,7 +1042,10 @@ class ArticleGeoFlowService
      */
     private function getArticleRecord(int $articleId): array
     {
-        $article = Article::query()->whereKey($articleId)->first();
+        $article = Article::query()
+            ->when(request()->attributes->has('geo_project_id'), fn ($query) => $query->where('geo_project_id', (int) request()->attributes->get('geo_project_id')))
+            ->whereKey($articleId)
+            ->first();
         if (! $article) {
             throw new ApiException('article_not_found', '文章不存在', 404);
         }
@@ -1047,7 +1058,7 @@ class ArticleGeoFlowService
         return $this->normalizeReference($modelClass, $value, $field, false);
     }
 
-    private function lockActiveTaskReference(?int $taskId): void
+    private function lockActiveTaskReference(?int $taskId, ?int $projectId = null): void
     {
         if ($taskId === null) {
             return;
@@ -1056,11 +1067,14 @@ class ArticleGeoFlowService
         $task = Task::query()
             ->whereKey($taskId)
             ->lockForUpdate()
-            ->first(['id']);
+            ->first(['id', 'geo_project_id']);
         if (! $task) {
             throw new ApiException('validation_failed', '参数校验失败', 422, [
                 'field_errors' => ['task_id' => 'task_id 对应资源不存在或任务已删除'],
             ]);
+        }
+        if ($projectId !== null && (int) ($task->geo_project_id ?? 0) !== $projectId) {
+            throw new ApiException('not_found', '任务不存在', 404);
         }
     }
 

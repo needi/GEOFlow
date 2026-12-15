@@ -24,10 +24,11 @@
         }
     }
     $articleListAnchor = '#article-list';
-    $reviewCenterUrl = route('admin.articles.index', ['review_status' => 'pending']).$articleListAnchor;
-    $trashUrl = route('admin.articles.index', ['trashed' => 1]);
-    $articlesIndexUrl = route('admin.articles.index');
-    $clearTaskFilterUrl = route('admin.articles.index', request()->except(['task_id', 'page']));
+    $projectParams = ['project_id' => $project->id];
+    $reviewCenterUrl = route('admin.articles.index', $projectParams + ['review_status' => 'pending']).$articleListAnchor;
+    $trashUrl = route('admin.articles.index', $projectParams + ['trashed' => 1]);
+    $articlesIndexUrl = route('admin.articles.index', $projectParams);
+    $clearTaskFilterUrl = route('admin.articles.index', $projectParams + request()->except(['task_id', 'page']));
     $adminUiV3Enabled = (bool) config('geoflow.admin_ui_v3_enabled', false);
     $articleNavigationActive = $isTrashView
         ? 'trash'
@@ -166,6 +167,7 @@
                     </div>
                 @endif
                 <form method="GET" class="space-y-4">
+                    <input type="hidden" name="project_id" value="{{ $project->id }}">
                     @if($isTrashView)
                         <input type="hidden" name="trashed" value="1">
                     @endif
@@ -283,7 +285,7 @@
                                 <i data-lucide="search" class="w-4 h-4 mr-2"></i>
                                 {{ __('admin.button.search') }}
                             </button>
-                            <a href="{{ $isTrashView ? route('admin.articles.index', ['trashed' => 1]) : route('admin.articles.index') }}" class="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50">
+                            <a href="{{ $isTrashView ? $trashUrl : $articlesIndexUrl }}" class="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50">
                                 <i data-lucide="x" class="w-4 h-4 mr-2"></i>
                                 {{ __('admin.button.clear') }}
                             </a>
@@ -740,7 +742,7 @@
                         </div>
                         <div class="flex items-center gap-2">
                             <form method="GET" class="flex items-center gap-2">
-                                @foreach(request()->except(['per_page', 'page']) as $key => $value)
+                                @foreach($projectParams + request()->except(['per_page', 'page']) as $key => $value)
                                     @if(is_array($value))
                                         @foreach($value as $arrayValue)
                                             <input type="hidden" name="{{ $key }}[]" value="{{ $arrayValue }}">

@@ -62,6 +62,10 @@ final class HostedSiteAllocationRequestService
             $lockedTask = Task::query()->whereKey((int) $task->id)->lockForUpdate()->first();
             $lockedArticle = Article::query()->whereKey((int) $article->id)->lockForUpdate()->first();
             $lockedArticle?->setRelation('task', $lockedTask);
+            if ($lockedProfile && $lockedTask && $lockedArticle
+                && ($lockedProfile->geo_project_id !== $lockedTask->geo_project_id || $lockedArticle->geo_project_id !== $lockedTask->geo_project_id)) {
+                throw new DomainException('The hosted site, task and article must belong to the same project.');
+            }
             $request = HostedSiteAllocationRequest::query()
                 ->where('article_id', (int) $article->id)
                 ->lockForUpdate()

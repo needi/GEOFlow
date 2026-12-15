@@ -932,6 +932,21 @@
       "name": "2026_11_25_000000_install_geo_crawl_logs",
       "sha256": "c9be8b60011ad54ec79061e2604bdb97988fb4e1535014b72a010854b98fa668",
       "online": false
+    },
+    {
+      "name": "2026_12_01_000100_create_geo_brand_diagnoses_table",
+      "sha256": "100e4b15457a2b81f094e3889212e292faee3900914a0f6d962103c74993d498",
+      "online": false
+    },
+    {
+      "name": "2026_12_02_000200_add_geo_project_scope_to_content",
+      "sha256": "e9f322f6d5e0bbd8931164af99e48940c9dae72a2aec3d05b92327f38bd0f372",
+      "online": false
+    },
+    {
+      "name": "2026_12_11_000900_create_admin_activity_logs_if_missing",
+      "sha256": "9b7ddde578af399a3502ee3492bbe3af4c07eaaaabeee44b7ce75c4d7b844e2e",
+      "online": false
     }
   ],
   "compatibility": {

@@ -9,10 +9,18 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class AdminActionDialogTest extends TestCase
 {
     use RefreshDatabase;
+    use WithGeoProjectContext;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpWithGeoProjectContext();
+    }
 
     public function test_shared_action_dialog_is_rendered_once_in_v3_and_legacy_layouts(): void
     {

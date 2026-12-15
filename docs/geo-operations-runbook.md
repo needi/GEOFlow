@@ -205,7 +205,7 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application
 
 规则：
 
-- 只授予 `status=active` 且角色为 admin / super_admin 的账号；editor 等角色即使勾了也能签发失败（`GeoApiScopePolicy::allows` 兜底）。
+- 只授予 `status=active` 账号；`geo:observations:read` 与 `geo:actions:write` 允许 admin / super_admin，`geo:drafts:write` 仅 super_admin。editor 等角色即使勾选也会在签发阶段被拒绝（`GeoApiScopePolicy::allows` 兜底）。
 - 归属隔离沿用 `GeoAccessPolicy`：看不到的项目或行动一律 **404**，不区分「不存在」和「无权限」，避免探测。
 - 写操作幂等：重复 PATCH 同一状态返回 `changed:false`；已有草稿再次 POST 返回同一 `article_id` 且 `created:false`。
 - 草稿只接受 `status=approved` 的行动，否则 409 `invalid_state`；生成的 Article 为 `draft` + `review_status=pending`（人工复核后才能发布）。

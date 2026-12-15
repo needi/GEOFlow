@@ -29,9 +29,12 @@ use Illuminate\Support\Facades\Schema;
 use Laravel\Ai\Exceptions\InsufficientCreditsException;
 use Tests\TestCase;
 use Throwable;
+use Tests\Support\WithGeoProjectContext;
 
 class AdminKnowledgeFactAiExecutionIdentityTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     public function test_knowledge_fact_generation_run_has_execution_identity_and_batch_lease_columns(): void

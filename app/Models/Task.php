@@ -23,6 +23,11 @@ class Task extends Model
 
     protected $table = 'tasks';
 
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(GeoProject::class, 'geo_project_id');
+    }
+
     public function delete()
     {
         return DB::transaction(function (): bool {
@@ -99,7 +104,7 @@ class Task extends Model
     }
 
     protected $fillable = [
-        'content_type', 'target_site_key', 'topic_limit', 'topic_settings', 'topic_config_version',
+        'content_type', 'target_site_key', 'topic_limit', 'topic_settings', 'topic_config_version', 'geo_project_id',
         'name',
         'title_library_id',
         'image_library_id',
@@ -164,7 +169,7 @@ class Task extends Model
     protected function casts(): array
     {
         return [
-            'topic_limit' => 'integer', 'topic_settings' => 'array', 'topic_config_version' => 'integer',
+            'topic_limit' => 'integer', 'topic_settings' => 'array',            'topic_config_version' => 'integer', 'geo_project_id' => 'integer',
             'title_library_id' => 'integer',
             'image_library_id' => 'integer',
             'image_count' => 'integer',

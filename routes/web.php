@@ -28,6 +28,7 @@ use App\Http\Controllers\Admin\ArticleEditorAssetController;
 use App\Http\Controllers\Admin\ArticleEditorAssistantController;
 use App\Http\Controllers\Admin\ArticlePermalinkController;
 use App\Http\Controllers\Admin\AuthorController;
+use App\Http\Controllers\Admin\BrandDiagnosisController;
 use App\Http\Controllers\Admin\BrowserClientController;
 use App\Http\Controllers\Admin\BrowserConnectionApprovalController;
 use App\Http\Controllers\Admin\CategoryController;
@@ -73,6 +74,7 @@ use App\Http\Controllers\Admin\UrlChangeController;
 use App\Http\Controllers\Admin\UrlImportController;
 use App\Http\Controllers\Site\AboutController;
 use App\Http\Controllers\Site\ArchiveController;
+use App\Http\Controllers\BrandDiagnosisPublicController;
 use App\Http\Controllers\Site\ArticleController as SiteArticleController;
 use App\Http\Controllers\Site\CategoryController as SiteCategoryController;
 use App\Http\Controllers\Site\HomeController;
@@ -140,6 +142,12 @@ Route::prefix($adminPrefix)->name('admin.')->middleware(['admin.locale'])->group
             ? redirect()->route('admin.dashboard')
             : redirect()->route('admin.login');
     })->name('entry');
+
+    Route::get('report-entry', function () {
+        return Auth::guard('admin')->check()
+            ? redirect()->route('admin.dashboard')
+            : redirect()->route('site.home');
+    })->name('report.entry');
 
     // 访客认证路由
     Route::middleware('guest:admin')->group(function () {
@@ -217,8 +225,22 @@ Route::prefix($adminPrefix)->name('admin.')->middleware(['admin.locale'])->group
                 ->name('destroy');
         });
         Route::get('analytics', [AnalyticsController::class, 'index'])->name('analytics');
+        Route::prefix('geo/brand-diagnoses')->name('brand-diagnoses.')->group(function (): void {
+            Route::get('/', [BrandDiagnosisController::class, 'index'])->name('index');
+            Route::get('create', [BrandDiagnosisController::class, 'create'])->name('create');
+            Route::post('/', [BrandDiagnosisController::class, 'store'])->middleware('throttle:admin-sensitive')->name('store');
+            Route::get('{diagnosis}', [BrandDiagnosisController::class, 'show'])->whereNumber('diagnosis')->name('show');
+            Route::get('{diagnosis}/report', [BrandDiagnosisController::class, 'report'])->whereNumber('diagnosis')->name('report');
+            Route::get('{diagnosis}/status', [BrandDiagnosisController::class, 'status'])->whereNumber('diagnosis')->name('status');
+            Route::post('{diagnosis}/rerun', [BrandDiagnosisController::class, 'rerun'])->whereNumber('diagnosis')->middleware('throttle:admin-sensitive')->name('rerun');
+        });
         Route::prefix('geo/projects')->name('geo.projects.')->group(function (): void {
+            Route::post('select', [GeoReadController::class, 'select'])->name('select');
             Route::get('/', [GeoReadController::class, 'index'])->name('index');
+            Route::get('create', [GeoReadController::class, 'create'])->name('create');
+            Route::post('/', [GeoReadController::class, 'store'])->middleware('throttle:admin-sensitive')->name('store');
+            Route::post('{project}/query-sets', [GeoReadController::class, 'storeQuerySet'])->name('query-sets.store');
+            Route::post('{project}/source-targets', [GeoReadController::class, 'storeSourceTarget'])->name('source-targets.store');
             Route::post('{project}/actions/{action}/status', [GeoActionApprovalController::class, 'update'])->whereNumber('action')->name('actions.status');
             Route::post('{project}/actions/{action}/draft', [GeoActionDraftController::class, 'store'])->whereNumber('action')->name('actions.draft');
             Route::get('{project}', [GeoReadController::class, 'show'])->name('show');
@@ -321,7 +343,7 @@ Route::prefix($adminPrefix)->name('admin.')->middleware(['admin.locale'])->group
         });
 
         // 分发管理：集中管理外部站点 Agent 与文章分发队列
-        Route::prefix('distribution')->name('distribution.')->middleware('admin.super')->group(function () {
+        Route::prefix('distribution')->name('distribution.')->middleware(['admin.super', 'distribution.project'])->group(function () {
             Route::get('/', [DistributionController::class, 'index'])->name('index');
             Route::get('create', [DistributionController::class, 'create'])->name('create');
             Route::post('create', [DistributionController::class, 'store'])->name('store');
@@ -837,6 +859,11 @@ Route::prefix($adminPrefix)->name('admin.')->middleware(['admin.locale'])->group
         });
     });
 });
+
+Route::get('/diagnosis/{token}', [BrandDiagnosisPublicController::class, 'show'])
+    ->where('token', '[A-Za-z0-9]{32}')
+    ->middleware(['throttle:60,1'])
+    ->name('diagnosis.public');
 
 $reservedPermalinkRoots = implode('|', array_map(
     static fn (string $segment): string => preg_quote($segment, '~'),

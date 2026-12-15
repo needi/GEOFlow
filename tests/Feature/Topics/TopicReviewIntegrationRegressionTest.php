@@ -29,9 +29,12 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
+use Tests\Support\WithGeoProjectContext;
 
 class TopicReviewIntegrationRegressionTest extends TestCase
 {
+    use WithGeoProjectContext;
+
     use RefreshDatabase;
 
     public function test_review_20261001_maintenance_rule_change_rebuilds_with_same_sources(): void

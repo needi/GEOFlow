@@ -16,11 +16,13 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\WithGeoProjectContext;
 use Tests\TestCase;
 
 final class AiWorkspaceKnowledgeMediaTest extends TestCase
 {
     use LazilyRefreshDatabase;
+    use WithGeoProjectContext;
 
     protected function setUp(): void
     {
