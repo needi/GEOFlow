@@ -19,7 +19,7 @@ class GeoProjectCreationTest extends TestCase
     {
         parent::setUp();
         config()->set('geoflow.hosted_sites.enabled', true);
-        config()->set('geoflow.hosted_sites.root_domains', ['sites.test', 'skyeah.cn', 'isodo.cn']);
+        config()->set('geoflow.hosted_sites.root_domains', ['sites.test', 'example.test', 'example.org']);
     }
 
     private function admin(): Admin
@@ -58,7 +58,7 @@ class GeoProjectCreationTest extends TestCase
     public function test_project_creation_with_legacy_hosted_root_and_hosted_serving_disabled(): void
     {
         config()->set('geoflow.hosted_sites.enabled', false);
-        config()->set('geoflow.hosted_sites.root_domains', ['sites.skyeah.cn']);
+        config()->set('geoflow.hosted_sites.root_domains', ['sites.example.test']);
 
         $this->actingAs($this->admin(), 'admin');
         $form = route('admin.geo.projects.create');
@@ -72,17 +72,17 @@ class GeoProjectCreationTest extends TestCase
             'locale' => 'zh-CN',
         ];
 
-        $this->get($form)->assertOk()->assertSee('value="sites.skyeah.cn"', false);
-        $this->from($form)->post($store, $fields + ['root_domain' => 'skyeah.cn'])
+        $this->get($form)->assertOk()->assertSee('value="sites.example.test"', false);
+        $this->from($form)->post($store, $fields + ['root_domain' => 'example.test'])
             ->assertRedirect($form)->assertSessionHasErrors(['root_domain']);
         $this->assertDatabaseMissing('geo_projects', ['slug' => $fields['slug']]);
 
         $detail = route('admin.geo.projects.show', ['project' => $fields['slug']]);
-        $this->post($store, $fields + ['root_domain' => 'sites.skyeah.cn'])->assertRedirect($detail);
+        $this->post($store, $fields + ['root_domain' => 'sites.example.test'])->assertRedirect($detail);
         $project = GeoProject::query()->where('slug', $fields['slug'])->firstOrFail();
         $this->assertDatabaseHas('hosted_site_profiles', [
             'geo_project_id' => $project->id,
-            'hostname' => 'legacy-root-regression.sites.skyeah.cn',
+            'hostname' => 'legacy-root-regression.sites.example.test',
             'serving_status' => HostedSiteProfile::SERVING_MAINTENANCE,
         ]);
         $this->get($detail)->assertOk();
@@ -96,7 +96,7 @@ class GeoProjectCreationTest extends TestCase
             ->post(route('admin.geo.projects.store'), [
                 'name' => 'Frontend Acceptance Project',
                 'domain_label' => 'frontend-acceptance',
-                'root_domain' => 'skyeah.cn',
+                'root_domain' => 'example.test',
                 'site_name' => 'Front Acceptance Site',
                 'site_description' => 'Acceptance website description.',
                 'locale' => 'zh-CN',
@@ -104,7 +104,7 @@ class GeoProjectCreationTest extends TestCase
 
         $project = GeoProject::query()->where('slug', 'frontend-acceptance-project')->firstOrFail();
         $channel = DistributionChannel::query()
-            ->where('domain', 'frontend-acceptance.skyeah.cn')
+            ->where('domain', 'frontend-acceptance.example.test')
             ->where('channel_type', DistributionChannel::TYPE_HOSTED_SITE)
             ->firstOrFail();
 
@@ -112,8 +112,8 @@ class GeoProjectCreationTest extends TestCase
         $this->assertDatabaseHas('hosted_site_profiles', [
             'distribution_channel_id' => $channel->id,
             'geo_project_id' => $project->id,
-            'hostname' => 'frontend-acceptance.skyeah.cn',
-            'root_domain' => 'skyeah.cn',
+            'hostname' => 'frontend-acceptance.example.test',
+            'root_domain' => 'example.test',
             'serving_status' => HostedSiteProfile::SERVING_MAINTENANCE,
         ]);
         $this->assertSame([$channel->domain], $project->target_domains);
@@ -136,7 +136,7 @@ class GeoProjectCreationTest extends TestCase
             ->post(route('admin.geo.projects.store'), [
                 'name' => '煜颖科技',
                 'domain_label' => 'yuyan-'.strtolower(bin2hex(random_bytes(3))),
-                'root_domain' => 'skyeah.cn',
+                'root_domain' => 'example.test',
                 'site_name' => '平邑煜颖科技',
                 'site_description' => '网络传媒公司，geo，视频带货，京东，电商',
                 'locale' => 'zh-CN',
@@ -157,7 +157,7 @@ class GeoProjectCreationTest extends TestCase
             'slug' => 'workbench-project',
             'brand_name' => 'Workbench Brand',
             'target_locales' => ['zh-CN'],
-            'target_domains' => ['workbench.skyeah.cn'],
+            'target_domains' => ['workbench.example.test'],
             'status' => 'active',
             'owner_admin_id' => $admin->id,
         ]);
@@ -195,7 +195,7 @@ class GeoProjectCreationTest extends TestCase
             'slug' => 'other-workbench-project',
             'brand_name' => 'Other Brand',
             'target_locales' => ['zh-CN'],
-            'target_domains' => ['other.skyeah.cn'],
+            'target_domains' => ['other.example.test'],
             'status' => 'active',
             'owner_admin_id' => $admin->id,
         ]);
@@ -225,21 +225,21 @@ class GeoProjectCreationTest extends TestCase
             'slug' => 'already-registered-project',
             'brand_name' => 'Registered Brand',
             'target_locales' => ['zh-CN'],
-            'target_domains' => ['used.skyeah.cn'],
+            'target_domains' => ['used.example.test'],
             'status' => 'active',
         ]);
         $channel = DistributionChannel::query()->create([
             'name' => 'Used Site',
-            'domain' => 'used.skyeah.cn',
-            'endpoint_url' => 'https://used.skyeah.cn',
+            'domain' => 'used.example.test',
+            'endpoint_url' => 'https://used.example.test',
             'channel_type' => DistributionChannel::TYPE_HOSTED_SITE,
             'status' => DistributionChannel::STATUS_PAUSED,
         ]);
         HostedSiteProfile::query()->create([
             'distribution_channel_id' => $channel->id,
             'geo_project_id' => $existing->id,
-            'hostname' => 'used.skyeah.cn',
-            'root_domain' => 'skyeah.cn',
+            'hostname' => 'used.example.test',
+            'root_domain' => 'example.test',
             'topic' => 'Registered Brand',
             'locale' => 'zh_CN',
             'timezone' => 'Asia/Shanghai',
@@ -253,7 +253,7 @@ class GeoProjectCreationTest extends TestCase
         $payload = [
             'name' => 'Already Registered Project',
             'domain_label' => 'new-name',
-            'root_domain' => 'skyeah.cn',
+            'root_domain' => 'example.test',
             'site_name' => 'Another Site',
             'site_description' => 'Another description.',
             'locale' => 'zh-CN',
@@ -278,14 +278,14 @@ class GeoProjectCreationTest extends TestCase
 
     public function test_primary_admin_host_wins_over_matching_hosted_root_suffix(): void
     {
-        config()->set('geoflow.hosted_sites.primary_hosts', ['geo.skyeah.cn']);
+        config()->set('geoflow.hosted_sites.primary_hosts', ['geo.example.test']);
 
         $resolver = app(\App\Services\Site\HostedSiteResolver::class);
 
-        $this->assertTrue($resolver->isPrimaryHost('geo.skyeah.cn'));
-        $this->assertSame('skyeah.cn', $resolver->rootDomainFor('geo.skyeah.cn'));
-        $this->assertSame('skyeah.cn', $resolver->rootDomainFor('gaoshan.skyeah.cn'));
-        $this->assertSame('isodo.cn', $resolver->rootDomainFor('gaoshan.isodo.cn'));
+        $this->assertTrue($resolver->isPrimaryHost('geo.example.test'));
+        $this->assertSame('example.test', $resolver->rootDomainFor('geo.example.test'));
+        $this->assertSame('example.test', $resolver->rootDomainFor('gaoshan.example.test'));
+        $this->assertSame('example.org', $resolver->rootDomainFor('gaoshan.example.org'));
     }
 
     public function test_isodo_cn_is_an_available_fixed_domain_suffix(): void
@@ -296,7 +296,7 @@ class GeoProjectCreationTest extends TestCase
             ->post(route('admin.geo.projects.store'), [
                 'name' => 'Isodo Domain Project',
                 'domain_label' => 'gaoshan',
-                'root_domain' => 'isodo.cn',
+                'root_domain' => 'example.org',
                 'site_name' => 'Isodo Domain Site',
                 'site_description' => 'Isodo domain test website.',
                 'locale' => 'zh-CN',
@@ -304,8 +304,8 @@ class GeoProjectCreationTest extends TestCase
             ->assertRedirect(route('admin.geo.projects.show', ['project' => 'isodo-domain-project']));
 
         $this->assertDatabaseHas('hosted_site_profiles', [
-            'hostname' => 'gaoshan.isodo.cn',
-            'root_domain' => 'isodo.cn',
+            'hostname' => 'gaoshan.example.org',
+            'root_domain' => 'example.org',
         ]);
     }
 }
