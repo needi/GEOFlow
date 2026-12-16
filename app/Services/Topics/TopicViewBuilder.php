@@ -126,9 +126,9 @@ final class TopicViewBuilder
         $modifiedAt = $preview ? $topic->updated_at : $revision?->created_at;
         if (! $preview && $revision !== null && ! empty($revision->payload['_content_modified_at'])) {
             try {
-                $contentModifiedAt = CarbonImmutable::parse($revision->payload['_content_modified_at']);
-                if ($contentModifiedAt->lessThanOrEqualTo($revision->created_at)) {
-                    $modifiedAt = $contentModifiedAt;
+                $contentModifiedAt = new \DateTimeImmutable($revision->payload['_content_modified_at']);
+                if ($contentModifiedAt <= $revision->created_at) {
+                    $modifiedAt = CarbonImmutable::instance($contentModifiedAt);
                 }
             } catch (\Throwable) { /* Older or invalid snapshots retain the revision date. */
             }
@@ -304,25 +304,38 @@ final class TopicViewBuilder
             $ids = array_values(array_intersect($ids, $snapshots->keys()->all()));
         }
         $articles = $this->eligibleArticles($topic->site_key, ['articles' => array_map(static fn (int $id): array => ['article_id' => $id], $ids)]);
+        $articlesById = $articles->keyBy('id');
         $sourceHashes = $snapshots === null ? ($topic->draft_source_hashes ?? []) : $snapshots->pluck('content_hash', 'article_id')->all();
+        $contentHashes = [];
+        foreach ($articlesById as $articleId => $article) {
+            $contentHashes[(int) $articleId] = TopicService::contentHash($article);
+        }
         $basisKeys = $revision === null
             ? array_map(static fn (string $hash): string => 'draft:'.$topic->id.':'.$hash, array_values($sourceHashes))
             : ['revision:'.$revision->id];
         foreach ($sourceHashes as $articleId => $hash) {
-            $article = $articles->find((int) $articleId);
-            if ($article === null || ! hash_equals((string) $hash, TopicService::contentHash($article))) {
+            $articleId = (int) $articleId;
+            $article = $articlesById->get($articleId);
+            if ($article === null || ! hash_equals((string) $hash, $contentHashes[$articleId] ?? '')) {
                 TopicSourceInvalidation::record((int) $topic->id,
                     $revision === null ? 'draft:'.$topic->id.':'.$hash : 'revision:'.$revision->id,
                     (int) $articleId, $article === null ? 'source_ineligible' : 'source_changed', $revision?->id);
             }
         }
         $invalidIds = $this->readArticles !== null && $this->readSiteKey === $topic->site_key ? array_merge(...array_map(fn ($key) => $this->readInvalidations[$key] ?? [], $basisKeys)) : TopicSourceInvalidation::query()->useWritePdo()->whereIn('basis_key', $basisKeys)->pluck('article_id')->all();
-        $invalidIds = array_merge($invalidIds, array_keys(array_filter($sourceHashes, fn ($hash, $id) => ! $articles->find((int) $id) || ! hash_equals((string) $hash, TopicService::contentHash($articles->find((int) $id))), ARRAY_FILTER_USE_BOTH)));
+        $invalidIds = array_fill_keys(array_map('intval', $invalidIds), true);
+        foreach ($sourceHashes as $articleId => $hash) {
+            $articleId = (int) $articleId;
+            if (! isset($articlesById[$articleId]) || ! hash_equals((string) $hash, $contentHashes[$articleId] ?? '')) {
+                $invalidIds[$articleId] = true;
+            }
+        }
         $unchangedIds = [];
-        foreach ($articles as $article) {
-            if (! in_array((int) $article->id, $invalidIds, true)
-                && hash_equals((string) ($sourceHashes[$article->id] ?? ''), TopicService::contentHash($article))) {
-                $unchangedIds[] = (int) $article->id;
+        foreach ($articlesById as $articleId => $article) {
+            $articleId = (int) $articleId;
+            if (! isset($invalidIds[$articleId])
+                && hash_equals((string) ($sourceHashes[$articleId] ?? ''), $contentHashes[$articleId] ?? '')) {
+                $unchangedIds[] = $articleId;
             }
         }
         $changed = count($unchangedIds) !== count($entries);
